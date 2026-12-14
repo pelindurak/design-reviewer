@@ -1,0 +1,10 @@
+[agent]
+  address = "agent1qvm8sr62enqrxsle92k8v95tzgad6rftxpp86seecrms90eghyh8zzt29rj"
+  readme_path = "README.md"
+  starter_prompts = [
+    "Review this landing page screenshot",
+    "What can you do?",
+    "Brand rules: primary color #0F766E, Inter font, friendly and concise tone",
+    "Review my mobile signup screen — the goal is more signups",
+  ]
+  description = "Fast, specific design feedback for founders, marketers and product teams. Share a screenshot, get prioritized fixes for layout, copy, contrast and spacing, and ask follow-ups until it's ready to ship."
