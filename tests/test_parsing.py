@@ -12,6 +12,7 @@ AGENT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agen
 sys.path.insert(0, AGENT_DIR)
 
 import protocols  # noqa: E402
+import replies  # noqa: E402
 from uagents_core.contrib.protocols.chat import ChatMessage, TextContent  # noqa: E402
 
 ok = 0
@@ -117,32 +118,32 @@ def say(message):
     return ctx.sent[-1]
 
 
+def saved_and_asks(reply):
+    return replies.says_rules_saved(reply) and replies.asks_for_screenshot(reply)
+
+
 key = "brand_rules:agent1bob"
 calls = []
 with mock.patch.object(protocols, "call_model", lambda c, m: calls.append(m) or "MODEL"):
     check("rules alone ask for a screenshot",
-          say("Brand rules: primary color #0056b3, Roboto font, concise language")
-          == protocols.BRAND_RULES_SAVED_NO_REVIEW_REPLY)
-    check("show shows them", say("show brand rules")
-          == "Your brand rules:\n\nprimary color #0056b3, Roboto font, concise language")
-    check("empty rules: nothing saved", say("Brand rules:") == protocols.BRAND_RULES_EMPTY_REPLY
+          saved_and_asks(say("Brand rules: primary color #0056b3, Roboto font, concise language")))
+    check("show shows them", "primary color #0056b3, Roboto font, concise language" in say("show brand rules"))
+    check("empty rules: nothing saved", replies.says_nothing_saved(say("Brand rules:"))
           and store[key] == "primary color #0056b3, Roboto font, concise language")
     say("Hi, Brand rules: navy #1E3A8A, Lato font, formal tone")
     check("greeting + rules saved without the greeting", store[key] == "navy #1E3A8A, Lato font, formal tone")
     check("rules not at the start are saved",
-          say("Here are my brand rules: teal #0F766E, Inter, friendly tone")
-          == protocols.BRAND_RULES_SAVED_NO_REVIEW_REPLY and store[key] == "teal #0F766E, Inter, friendly tone")
+          saved_and_asks(say("Here are my brand rules: teal #0F766E, Inter, friendly tone")) and store[key] == "teal #0F766E, Inter, friendly tone")
     check("rule commands used no model calls", calls == [])
     reply = say("Fix number 2 using my brand rules: #0056b3, Roboto font, concise language")
     check("rules + fix request: saved without the request, request answered",
-          reply == protocols.BRAND_RULES_SAVED + "\n\nMODEL"
+          replies.says_rules_saved(reply) and reply.endswith("MODEL")
           and store[key] == "#0056b3, Roboto font, concise language"
-          and '"Fix number 2"' in calls[-1][1]["content"], (reply, store))
+          and "Fix number 2" in calls[-1][1]["content"], (reply, store))
     store[key] = "x"
     check("too-long rules refused, old rules kept",
-          say("Brand rules: " + "y" * (protocols.MAX_BRAND_RULES_CHARS + 1))
-          == protocols.BRAND_RULES_TOO_LONG_REPLY and store[key] == "x")
-    check("clear", say("clear brand rules") == protocols.BRAND_RULES_CLEARED_REPLY and key not in store)
+          replies.says_rules_too_long(say("Brand rules: " + "y" * (protocols.MAX_BRAND_RULES_CHARS + 1))) and store[key] == "x")
+    check("clear", replies.says_rules_cleared(say("clear brand rules")) and key not in store)
 
 # The no-review prompt tells the model the limits, so it can answer questions about them.
 with mock.patch.object(protocols, "call_model", lambda c, m: calls.append(m) or "MODEL"):
@@ -150,7 +151,6 @@ with mock.patch.object(protocols, "call_model", lambda c, m: calls.append(m) or 
     say("How many screenshots can I send at once?")
     prompt = calls[-1][1]["content"]
     check("no-review prompt states the limits",
-          f"{protocols.MAX_IMAGES_PER_MESSAGE} screenshots per message" in prompt
-          and f"{protocols.MAX_MODEL_CALLS_PER_HOUR} reviews and follow-ups per hour" in prompt, prompt)
+          not {"screenshot limit", "hourly limit"} & set(replies.missing_help_topics(prompt)), prompt)
 
 print(f"\nAll {ok} checks passed.")

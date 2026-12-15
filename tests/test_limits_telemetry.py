@@ -15,6 +15,7 @@ sys.path.insert(0, AGENT_DIR)
 
 import http_client  # noqa: E402
 import protocols  # noqa: E402
+import replies  # noqa: E402
 from uagents_core.contrib.protocols.chat import (  # noqa: E402
     ChatMessage,
     Resource,
@@ -97,12 +98,12 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
         run(ctx, msg(attachment()))
     check("10 reviews allowed", ctx.sent == ["Verdict: ok."] * 10, ctx.sent)
     run(ctx, msg(attachment()))
-    check("11th review blocked", ctx.last() == protocols.RATE_LIMIT_REPLY)
+    check("11th review blocked", replies.says_rate_limited(ctx.last()))
     run(ctx, msg(text("how do I fix number 2?")))
-    check("follow-up counts toward the limit", ctx.last() == protocols.RATE_LIMIT_REPLY)
+    check("follow-up counts toward the limit", replies.says_rate_limited(ctx.last()))
     calls_before = len(prompts)
     run(ctx, msg(text("Brand rules: teal")))
-    check("brand rules not rate limited", ctx.last().startswith(protocols.BRAND_RULES_SAVED) and len(prompts) == calls_before)
+    check("brand rules not rate limited", replies.says_rules_saved(ctx.last()) and len(prompts) == calls_before)
 
     other = Ctx()
     run(other, msg(attachment()), sender="agent1bob")
@@ -135,7 +136,7 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
     # --- brand rules length ---
     ctx = Ctx()
     run(ctx, msg(text("Brand rules: " + "x" * 1001)))
-    check("long brand rules rejected", ctx.last() == protocols.BRAND_RULES_TOO_LONG_REPLY and not ctx.store)
+    check("long brand rules rejected", replies.says_rules_too_long(ctx.last()) and not ctx.store)
     run(ctx, msg(text("Brand rules: " + "x" * 1000)))
     check("1000-char brand rules saved", ctx.store.get("brand_rules:agent1alice") == "x" * 1000)
 

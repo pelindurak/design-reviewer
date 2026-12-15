@@ -20,6 +20,7 @@ MAX_MODEL_CALLS_PER_HOUR = 10  # reviews + follow-ups, per sender
 MAX_IMAGES_PER_MESSAGE = 2
 MAX_BRAND_RULES_CHARS = 1000
 MAX_TEXT_CHARS = 500  # user note / follow-up question passed to the model
+MAX_DESCRIPTION_CHARS = 1500  # message sent before any review; may describe a screen in words
 MAX_TRACKED_SENDERS = 1000  # bound on the in-memory rate-limit table
 
 # Merry Shipmas usage telemetry. Set both as hosted secrets

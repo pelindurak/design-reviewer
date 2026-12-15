@@ -53,5 +53,6 @@ Tell Design Reviewer your brand once and every review follows it:
 
 - **Send two screens at once.** Attach up to 2 screenshots in one message, for example desktop and mobile, and get one combined review.
 - **Share the goal.** A note like *"goal: more signups"* sharpens the priorities.
+- **Can't attach a screenshot?** Describe the screen in words (main elements, text, colors, layout) and get feedback on what you describe.
 - **Iterate.** Apply the fixes, send the new version and see what's left.
 - **Need a reminder?** Say *"help"* at any time.

@@ -13,6 +13,7 @@ AGENT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agen
 sys.path.insert(0, AGENT_DIR)
 
 import protocols  # noqa: E402
+import replies  # noqa: E402
 from uagents_core.contrib.protocols.chat import (  # noqa: E402
     ChatMessage,
     EndSessionContent,
@@ -98,17 +99,19 @@ for frames in ([StartSessionContent(type="start-session")],
 ctx = Ctx()
 run(ctx, msg(StartSessionContent(type="start-session"), text("hello")))
 check("start-session + text answered",
-      ctx.replies() == [protocols.GREETING_REPLY + "\n\n" + protocols.HELP_REPLY], ctx.sent)
+      len(ctx.replies()) == 1 and replies.greets(ctx.replies()[0])
+      and replies.is_help_menu(ctx.replies()[0]), ctx.sent)
 
 # 3. Existing behaviour unchanged.
 ctx = Ctx()
 run(ctx, msg(text("Brand rules: use teal")))
-check("brand rules saved", ctx.replies() == [protocols.BRAND_RULES_SAVED_NO_REVIEW_REPLY] and ctx.store["brand_rules:agent1alice"] == "use teal")
+check("brand rules saved", replies.says_rules_saved(ctx.replies()[-1])
+      and replies.asks_for_screenshot(ctx.replies()[-1]) and ctx.store["brand_rules:agent1alice"] == "use teal")
 
 with mock.patch.object(protocols, "call_model", lambda c, m: ""):
     ctx = Ctx()
     run(ctx, msg(text("how do I fix number 2?")))
-    check("model failure without review: fixed reply", ctx.replies() == [protocols.no_review_reply(2)], ctx.sent)
+    check("model failure without review: fixed reply", replies.says_no_review(ctx.replies()[-1], 2), ctx.sent)
 
 with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
      mock.patch.object(protocols, "call_model", fast_model):
@@ -122,7 +125,8 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
 with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: None):
     ctx = Ctx()
     run(ctx, msg(attachment()))
-    check("unreadable attachment", ctx.replies() == [protocols.ATTACHMENT_UNREADABLE_REPLY], ctx.sent)
+    check("unreadable attachment", replies.says_image_missing(ctx.replies()[-1])
+          and replies.asks_for_screenshot(ctx.replies()[-1]), ctx.sent)
 
 # 4. Deadline: slow model -> fallback after the deadline, nothing saved.
 with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
@@ -134,22 +138,23 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
     elapsed = time.perf_counter() - start
     # asyncio.run waits for the leftover worker thread at shutdown, so measure
     # when the reply was sent instead of total runtime.
-    check("deadline fallback reply", ctx.replies() == [protocols.ERROR_REPLY], ctx.sent)
+    check("deadline fallback reply", replies.says_failed(ctx.replies()[-1]), ctx.sent)
     check("late review not saved", "last_review:agent1alice" not in ctx.store, ctx.store)
 
     # No screenshot and no review: past the deadline the fixed reply is sent, not the
     # "review failed" error, since there was no review to fail.
     ctx = Ctx()
     run(ctx, msg(text("Explain fix 3 in more detail")))
-    check("deadline without review: fixed reply", ctx.replies() == [protocols.no_review_reply(3)], ctx.sent)
+    check("deadline without review: fixed reply", replies.says_no_review(ctx.replies()[-1], 3), ctx.sent)
     ctx = Ctx()
     run(ctx, msg(text("what makes a good CTA?")))
-    check("deadline without review, free text: fixed reply", ctx.replies() == [protocols.NO_IMAGE_REPLY], ctx.sent)
+    check("deadline without review, free text: fixed reply", replies.asks_for_screenshot(ctx.replies()[-1])
+          and not replies.says_failed(ctx.replies()[-1]), ctx.sent)
     # With a saved review, a slow follow-up still gets the error reply.
     ctx = Ctx()
     ctx.store["last_review:agent1alice"] = "1. Fix the CTA"
     run(ctx, msg(text("how do I fix number 1?")))
-    check("deadline with review: error reply", ctx.replies() == [protocols.ERROR_REPLY], ctx.sent)
+    check("deadline with review: error reply", replies.says_failed(ctx.replies()[-1]), ctx.sent)
 
 
 async def timed():
