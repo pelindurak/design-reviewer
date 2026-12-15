@@ -53,7 +53,3 @@ Tell Design Reviewer your brand once and every review follows it:
 - **Share the goal.** A note like *"goal: more signups"* sharpens the priorities.
 - **Iterate.** Apply the fixes, send the new version and see what's left.
 - **Need a reminder?** Say *"help"* at any time.
-
-## Privacy
-
-Your brand rules and latest review are saved only so follow-ups work. Usage is counted anonymously for the Merry Shipmas event, using a one-way hash and never your address.

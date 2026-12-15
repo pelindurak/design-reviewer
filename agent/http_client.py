@@ -1,9 +1,9 @@
-import asyncio
 import base64
 import hmac
 import json
 import logging
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from uagents_core.contrib.protocols.chat import ResourceContent
 from uagents_core.identity import Identity
@@ -69,9 +69,18 @@ def _post_usage_ping(sender: str) -> None:
         _LOGGER.warning(f"Usage ping failed: {type(exc).__name__}")
 
 
+# Pings get their own worker threads, separate from the default pool that runs
+# attachment downloads and model calls, so a flood of messages can never delay
+# reviews. Nothing is dropped: every ping is queued and sent, so the usage
+# count stays accurate (a burst just takes a little longer to send).
+_PING_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="usage-ping")
+
+
 def track_usage(sender: str) -> None:
     """Fire-and-forget usage ping; never delays or breaks the reply."""
+    if not (MS_PROJECT_ID and MS_INGEST_KEY and sender):
+        return
     try:
-        asyncio.get_running_loop().run_in_executor(None, _post_usage_ping, sender)
-    except RuntimeError:
-        _post_usage_ping(sender)
+        _PING_EXECUTOR.submit(_post_usage_ping, sender)
+    except RuntimeError:  # executor shut down (agent stopping)
+        _LOGGER.warning("Usage ping not sent: agent is shutting down")
