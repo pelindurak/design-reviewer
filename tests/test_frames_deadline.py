@@ -97,7 +97,8 @@ for frames in ([StartSessionContent(type="start-session")],
 # 2. Start-session frame together with real text still gets answered.
 ctx = Ctx()
 run(ctx, msg(StartSessionContent(type="start-session"), text("hello")))
-check("start-session + text answered", ctx.replies() == [protocols.HELP_REPLY], ctx.sent)
+check("start-session + text answered",
+      ctx.replies() == [protocols.GREETING_REPLY + "\n\n" + protocols.HELP_REPLY], ctx.sent)
 
 # 3. Existing behaviour unchanged.
 ctx = Ctx()

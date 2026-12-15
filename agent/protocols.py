@@ -77,11 +77,29 @@ BRAND_RULES_CLEARED_REPLY = "Your brand rules are cleared."
 
 # Short commands, matched on the message lowercased with punctuation removed.
 HELP_COMMANDS = {
-    "hi", "hello", "hey", "help", "start", "menu",
+    "help", "start", "menu",
     "what can you do", "what do you do", "how does this work", "how do you work",
 }
 SHOW_BRAND_RULES_COMMANDS = {"show brand rules", "view brand rules", "my brand rules"}
 CLEAR_BRAND_RULES_COMMANDS = {"clear brand rules", "delete brand rules", "reset brand rules"}
+
+# A greeting at the start of a message ("Hi", "Hello there!", "Hey, rewrite the
+# headline"). The reply opens with a greeting of its own; whatever follows the
+# greeting is handled as usual, and a greeting alone gets the help menu.
+GREETING_PATTERN = re.compile(
+    r"^\s*(?:hi|hello|hey|hiya|howdy|greetings|good\s+(?:morning|afternoon|evening|day))\b"
+    r"(?:[\s,!.:;\-]+(?:there|all|everyone|team|design\s+reviewer)\b)?[\s,!.:;\-]*",
+    re.IGNORECASE,
+)
+GREETING_REPLY = "Hi there! 👋"
+
+
+def split_greeting(text: str) -> tuple[bool, str]:
+    """(True, rest of the message) if text starts with a greeting, else (False, text)."""
+    match = GREETING_PATTERN.match(text)
+    if not match:
+        return False, text
+    return True, text[match.end():].strip()
 
 
 def normalize_command(text: str) -> str:
@@ -270,15 +288,27 @@ async def handle_message(ctx: Context, sender: str, msg: ChatMessage):
         )
         attachments = attachments[:MAX_IMAGES_PER_MESSAGE]
 
+    # A greeting at the start gets a greeting back; the rest is handled as usual.
+    greeted, text = split_greeting(text)
+
+    async def respond(reply: str) -> None:
+        if greeted:
+            reply = f"{GREETING_REPLY}\n\n{reply}"
+        await ctx.send(sender, create_text_chat(reply))
+
+    # A greeting on its own: say hello and show what I can do.
+    if greeted and not text and not attachments:
+        await respond(HELP_REPLY)
+        return
+
     # Instant commands (no model call): help, show / clear brand rules.
     command = normalize_command(text) if not attachments else ""
     if command in HELP_COMMANDS:
-        await ctx.send(sender, create_text_chat(HELP_REPLY))
+        await respond(HELP_REPLY)
         return
     if command in SHOW_BRAND_RULES_COMMANDS:
         rules = ctx.storage.get(f"brand_rules:{sender}")
-        reply = f"Your brand rules:\n\n{rules}" if rules else NO_BRAND_RULES_REPLY
-        await ctx.send(sender, create_text_chat(reply))
+        await respond(f"Your brand rules:\n\n{rules}" if rules else NO_BRAND_RULES_REPLY)
         return
     if command in CLEAR_BRAND_RULES_COMMANDS:
         if ctx.storage.get(f"brand_rules:{sender}"):
@@ -286,17 +316,17 @@ async def handle_message(ctx: Context, sender: str, msg: ChatMessage):
             reply = BRAND_RULES_CLEARED_REPLY
         else:
             reply = NO_BRAND_RULES_REPLY
-        await ctx.send(sender, create_text_chat(reply))
+        await respond(reply)
         return
 
     # Brand rules: store per sender and confirm.
     if text.lower().startswith("brand rules:"):
         rules = text.split(":", 1)[1].strip()
         if len(rules) > MAX_BRAND_RULES_CHARS:
-            await ctx.send(sender, create_text_chat(BRAND_RULES_TOO_LONG_REPLY))
+            await respond(BRAND_RULES_TOO_LONG_REPLY)
             return
         ctx.storage.set(f"brand_rules:{sender}", rules)
-        await ctx.send(sender, create_text_chat("Saved your brand rules."))
+        await respond("Saved your brand rules.")
         return
 
     # One deadline for downloads plus the model call, so a slow step returns
@@ -309,7 +339,7 @@ async def handle_message(ctx: Context, sender: str, msg: ChatMessage):
     except asyncio.TimeoutError:
         ctx.logger.warning(f"Reply deadline of {REPLY_DEADLINE_SECONDS}s exceeded")
         reply = ERROR_REPLY
-    await ctx.send(sender, create_text_chat(reply))
+    await respond(reply)
 
 
 @protocol.on_message(ChatAcknowledgement)

@@ -89,13 +89,26 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
      mock.patch.object(protocols, "call_model", fake_model):
 
     # Help, in several phrasings, never calls the model.
-    for phrase in ["hi", "Hello!", "HELP", "What can you do?", "how does this work"]:
+    for phrase in ["HELP", "What can you do?", "how does this work", "menu"]:
         check(f"help for {phrase!r}", say(text(phrase)) == protocols.HELP_REPLY)
-    check("help used no model calls", model_calls == [])
 
-    # Help-like words inside a longer message are not commands.
-    check("'hi, rewrite my headline' not help (no review yet)",
-          say(text("hi, rewrite my headline")) == protocols.NO_IMAGE_REPLY)
+    # A greeting on its own gets a greeting back, then the help menu.
+    greet = protocols.GREETING_REPLY + "\n\n"
+    for phrase in ["hi", "Hi", "Hello!", "hey there", "Good morning", "Howdy, team!"]:
+        check(f"greeting {phrase!r}", say(text(phrase)) == greet + protocols.HELP_REPLY)
+    check("'hi, help' greets then helps", say(text("hi, help")) == greet + protocols.HELP_REPLY)
+    check("help and greetings used no model calls", model_calls == [])
+
+    # Words that only start like a greeting are not greetings.
+    for phrase in ["history page review", "highlight the button", "they look off"]:
+        check(f"no greeting for {phrase!r}",
+              not say(text(phrase)).startswith(protocols.GREETING_REPLY))
+
+    # A greeting before a request: greet, then handle the request as usual.
+    check("'hi, rewrite my headline' greets then asks for a screenshot",
+          say(text("hi, rewrite my headline")) == greet + protocols.NO_IMAGE_REPLY)
+    check("'Hello! how do I fix number 2?' greets then says no review yet",
+          say(text("Hello! how do I fix number 2?")) == greet + protocols.NO_REVIEW_YET_REPLY)
 
     # Brand rules lifecycle.
     check("show with none", say(text("show brand rules")) == protocols.NO_BRAND_RULES_REPLY)
@@ -120,6 +133,23 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
     # Help still works after a review (not treated as a follow-up).
     n = len(model_calls)
     check("help after review", say(text("help")) == protocols.HELP_REPLY and len(model_calls) == n)
+
+    # A greeting with a follow-up after a review: greet, and only the question reaches the model.
+    reply = say(text("Hey there, rewrite the headline"))
+    prompt = model_calls[-1][1]["content"]
+    check("greeting + follow-up", reply.startswith(greet + "MODEL#")
+          and '"rewrite the headline"' in prompt and "Hey" not in prompt, prompt)
+
+    # A greeting with a screenshot: greet, and the note sent to the model has no greeting.
+    reply = say(text("Hi! mobile signup page"), attachment())
+    prompt = model_calls[-1][1]["content"][0]["text"]
+    check("greeting + screenshot", reply.startswith(greet + "MODEL#")
+          and 'User note about this screenshot: "mobile signup page"' in prompt, prompt)
+
+    # A greeting before brand rules still saves them.
+    check("greeting + brand rules", say(text("Hi, Brand rules: navy, Lato")) == greet + "Saved your brand rules."
+          and store.get("brand_rules:agent1alice") == "navy, Lato")
+    store.remove("brand_rules:agent1alice")
 
     # Commands with an attachment are reviewed, not treated as commands.
     check("'help' + screenshot is reviewed", say(text("help"), attachment()).startswith("MODEL#"))
