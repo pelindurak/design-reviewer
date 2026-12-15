@@ -488,14 +488,17 @@ async def build_reply(
             *(
                 asyncio.to_thread(fetch_image_data_url, ctx.agent.identity, item)
                 for item in attachments
-            )
+            ),
+            return_exceptions=True,
         )
         images = []
         for item, data_url in zip(attachments, results):
-            if data_url:
+            if data_url and not isinstance(data_url, BaseException):
                 images.append(data_url)
             else:
-                ctx.logger.warning(f"Attachment {item.resource_id} could not be read")
+                ctx.logger.warning(
+                    f"Attachment {item.resource_id} could not be read: {data_url}"
+                )
         if not images:
             # They meant to send a screenshot; don't answer something else.
             return ATTACHMENT_UNREADABLE_REPLY

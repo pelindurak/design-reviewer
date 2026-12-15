@@ -4,7 +4,7 @@ Design Reviewer is a [Fetch.ai](https://fetch.ai) uAgent hosted on Agentverse. I
 
 ## Design notes
 
-- **Attachment downloads are pinned to `https://agentverse.ai/v1/storage`.** The download authenticates with a signed agent attestation that's valid for an hour, so the storage host is never taken from the sender-controlled resource URI.
+- **Attachment downloads are pinned to `https://agentverse.ai/v1/storage`.** The download authenticates with a signed agent attestation that's valid for an hour, so the storage host is never taken from the sender-controlled resource URI. If storage doesn't have the file, the attachment's `https` link is passed to the model; the agent never fetches it.
 - **Nothing blocks the event loop.** Downloads and model calls run in worker threads, and every reply is capped by an 18-second deadline with a clean fallback message.
 - **Per-sender limits:** 10 model calls per hour, 2 screenshots per message, 1,000-character brand rules 500-character notes and 1,500-character screen descriptions. Tune them in [`agent/config.py`](agent/config.py).
 - **Session start and end frames** from ASI:One are acknowledged but not answered.
