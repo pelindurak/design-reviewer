@@ -29,7 +29,8 @@ from config import (
     REPLY_DEADLINE_SECONDS,
     REQUEST_TIMEOUT_SECONDS,
 )
-from http_client import fetch_image_data_url, track_usage
+from fetch_users_ping import track_shipmas_user
+from http_client import fetch_image_data_url
 
 protocol = Protocol(spec=chat_protocol_spec)
 
@@ -313,7 +314,7 @@ async def handle_message(ctx: Context, sender: str, msg: ChatMessage):
         return
 
     # Merry Shipmas usage ping: real user messages only, sender hashed, non-blocking.
-    track_usage(sender)
+    track_shipmas_user(sender)
 
     if len(attachments) > MAX_IMAGES_PER_MESSAGE:
         ctx.logger.info(

@@ -10,7 +10,7 @@ Design Reviewer is a [Fetch.ai](https://fetch.ai) uAgent hosted on Agentverse. I
 - **No hardcoded conversation.** Every message is answered by ASI:One, including greetings, help and brand rules. The model starts each reply with a hidden `ACTION:` line that tells the app to save or clear brand rules. The only fixed replies are system notices: hourly limit, failure, unreadable attachment, brand rules too long.
 - **Every new chat starts fresh.** The last review and the brand rules are saved with their session ID (`ctx.session`) and ignored in any other session. Going back to a chat brings its own back. The 20 most recently saved chats are kept per sender (`MAX_SAVED_CHATS`).
 - **Session start and end frames** from ASI:One are acknowledged but not answered.
-- **Usage telemetry** (Merry Shipmas) sends only an HMAC of the sender, never the raw address. It runs on its own threads and never drops a ping, so counts stay accurate. It's disabled unless `MS_PROJECT_ID` and `MS_INGEST_KEY` are set.
+- **Usage telemetry** (Merry Shipmas) sends only an HMAC of the sender, never the raw address. Every message with text or an attachment is counted; blank messages and session frames are not. The code is the organizers' [`agent/fetch_users_ping.py`](agent/fetch_users_ping.py), kept unmodified. Pings run in the default worker threads, shared with downloads and model calls. Set `MS_TELEMETRY_DEBUG=1` to log each result; otherwise failures are silent. It's disabled unless `MS_PROJECT_ID` and `MS_INGEST_KEY` are set.
 
 ## Run locally
 

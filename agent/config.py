@@ -23,10 +23,3 @@ MAX_BRAND_RULES_CHARS = 1000
 MAX_SAVED_CHATS = 20
 MAX_TEXT_CHARS = 1500  # user message passed to the model; may describe a screen in words
 MAX_TRACKED_SENDERS = 1000  # bound on the in-memory rate-limit table
-
-# Merry Shipmas usage telemetry. Set both as hosted secrets
-# (avctl hosting secret set MS_PROJECT_ID / MS_INGEST_KEY); with either
-# missing, no ping is sent.
-MS_PROJECT_ID = os.environ.get("MS_PROJECT_ID", "").strip()
-MS_INGEST_KEY = os.environ.get("MS_INGEST_KEY", "").strip()
-MS_USERS_ENDPOINT = "https://app.merryshipmas.com/api/v1/public/users"

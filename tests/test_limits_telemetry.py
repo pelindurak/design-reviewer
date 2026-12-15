@@ -13,7 +13,7 @@ from unittest import mock
 AGENT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent")
 sys.path.insert(0, AGENT_DIR)
 
-import http_client  # noqa: E402
+import fetch_users_ping  # noqa: E402
 import protocols  # noqa: E402
 from uagents_core.contrib.protocols.chat import (  # noqa: E402
     ChatMessage,
@@ -168,10 +168,9 @@ def fake_urlopen(req, timeout):
 
 
 sender = "agent1qrealsenderaddress"
-with mock.patch.object(http_client, "MS_PROJECT_ID", "proj_test"), \
-     mock.patch.object(http_client, "MS_INGEST_KEY", "test-ingest-key"), \
-     mock.patch.object(http_client.urllib.request, "urlopen", fake_urlopen):
-    http_client._post_usage_ping(sender)
+with mock.patch.dict(os.environ, {"MS_PROJECT_ID": "proj_test", "MS_INGEST_KEY": "test-ingest-key", "MS_USERS_ENDPOINT": ""}), \
+     mock.patch.object(fetch_users_ping.urllib.request, "urlopen", fake_urlopen):
+    fetch_users_ping._post_ping(sender)
     req = captured[-1]
     body = json.loads(req.data)
     expected = "u_" + hmac.digest(b"test-ingest-key", f"proj_test:fetch:{sender}".encode(), "sha256").hex()[:24]
@@ -198,16 +197,15 @@ with mock.patch.object(http_client, "MS_PROJECT_ID", "proj_test"), \
 
 # Missing keys: no request at all.
 captured.clear()
-with mock.patch.object(http_client, "MS_PROJECT_ID", ""), \
-     mock.patch.object(http_client.urllib.request, "urlopen", fake_urlopen):
-    http_client._post_usage_ping(sender)
+with mock.patch.dict(os.environ, {"MS_PROJECT_ID": "", "MS_INGEST_KEY": ""}), \
+     mock.patch.object(fetch_users_ping.urllib.request, "urlopen", fake_urlopen):
+    fetch_users_ping._post_ping(sender)
 check("no ping without keys", captured == [])
 
 # Network failure never raises.
-with mock.patch.object(http_client, "MS_PROJECT_ID", "p"), \
-     mock.patch.object(http_client, "MS_INGEST_KEY", "k"), \
-     mock.patch.object(http_client.urllib.request, "urlopen", side_effect=OSError("down")):
-    http_client._post_usage_ping(sender)
+with mock.patch.dict(os.environ, {"MS_PROJECT_ID": "p", "MS_INGEST_KEY": "k", "MS_USERS_ENDPOINT": ""}), \
+     mock.patch.object(fetch_users_ping.urllib.request, "urlopen", side_effect=OSError("down")):
+    fetch_users_ping._post_ping(sender)
 check("ping failure swallowed", True)
 
 print(f"\nAll {ok} checks passed.")

@@ -1,4 +1,4 @@
-"""A message flood doesn't slow reviews, and every usage ping is sent (accurate count).
+"""A message flood doesn't block the event loop, and every usage ping is sent.
 
 No real network calls: downloads, model calls and HTTP are faked."""
 import asyncio
@@ -11,7 +11,7 @@ from unittest import mock
 AGENT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent")
 sys.path.insert(0, AGENT_DIR)
 
-import http_client  # noqa: E402
+import fetch_users_ping  # noqa: E402
 
 ok = 0
 
@@ -44,27 +44,21 @@ def slow_urlopen(req, timeout):
 
 
 N = 200
-with mock.patch.object(http_client, "MS_PROJECT_ID", "p"), \
-     mock.patch.object(http_client, "MS_INGEST_KEY", "k"), \
-     mock.patch.object(http_client.urllib.request, "urlopen", slow_urlopen):
+with mock.patch.dict(os.environ, {"MS_PROJECT_ID": "p", "MS_INGEST_KEY": "k", "MS_USERS_ENDPOINT": ""}), \
+     mock.patch.object(fetch_users_ping.urllib.request, "urlopen", slow_urlopen):
 
-    async def flood_then_review():
-        for i in range(N):
-            http_client.track_usage(f"agent1user{i}")
-        # Review-style blocking calls on the default pool must start at once.
+    async def flood():
         start = time.perf_counter()
-        await asyncio.gather(*(asyncio.to_thread(time.sleep, 0.05) for _ in range(8)))
-        return time.perf_counter() - start
+        for i in range(N):
+            fetch_users_ping.track_shipmas_user(f"agent1user{i}")
+        await asyncio.sleep(0)
+        took = time.perf_counter() - start
+        release.set()
+        return took
 
-    took = asyncio.run(flood_then_review())
-    check("reviews not delayed while pings are stuck", took < 0.5, f"{took:.2f}s")
-
-    release.set()
-    deadline = time.time() + 10
-    while len(sent) < N and time.time() < deadline:
-        time.sleep(0.05)
+    took = asyncio.run(flood())  # waits for the default pool to finish
+    check("event loop not blocked while pings are stuck", took < 0.5, f"{took:.2f}s")
     check(f"all {N} pings sent, none dropped", len(sent) == N, len(sent))
     check("every sender counted exactly once", len({d for _, d in sent}) == N)
-    check("pings ran on the ping threads", all(n.startswith("usage-ping") for n, _ in sent))
 
 print(f"\nAll {ok} checks passed.")
