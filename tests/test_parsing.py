@@ -96,7 +96,12 @@ class Store(dict):
         self.pop(k, None)
 
 
+SESSION = uuid.UUID(int=1)  # one chat
+
+
 class Ctx:
+    session = SESSION
+
     def __init__(self, store):
         self.sent = []
         self.logger = mock.Mock()
@@ -129,20 +134,20 @@ with mock.patch.object(protocols, "call_model", lambda c, m: calls.append(m) or 
           saved_and_asks(say("Brand rules: primary color #0056b3, Roboto font, concise language")))
     check("show shows them", "primary color #0056b3, Roboto font, concise language" in say("show brand rules"))
     check("empty rules: nothing saved", replies.says_nothing_saved(say("Brand rules:"))
-          and store[key] == "primary color #0056b3, Roboto font, concise language")
+          and store[key][str(SESSION)] == "primary color #0056b3, Roboto font, concise language")
     say("Hi, Brand rules: navy #1E3A8A, Lato font, formal tone")
-    check("greeting + rules saved without the greeting", store[key] == "navy #1E3A8A, Lato font, formal tone")
+    check("greeting + rules saved without the greeting", store[key][str(SESSION)] == "navy #1E3A8A, Lato font, formal tone")
     check("rules not at the start are saved",
-          saved_and_asks(say("Here are my brand rules: teal #0F766E, Inter, friendly tone")) and store[key] == "teal #0F766E, Inter, friendly tone")
+          saved_and_asks(say("Here are my brand rules: teal #0F766E, Inter, friendly tone")) and store[key][str(SESSION)] == "teal #0F766E, Inter, friendly tone")
     check("rule commands used no model calls", calls == [])
     reply = say("Fix number 2 using my brand rules: #0056b3, Roboto font, concise language")
     check("rules + fix request: saved without the request, request answered",
           replies.says_rules_saved(reply) and reply.endswith("MODEL")
-          and store[key] == "#0056b3, Roboto font, concise language"
+          and store[key][str(SESSION)] == "#0056b3, Roboto font, concise language"
           and "Fix number 2" in calls[-1][1]["content"], (reply, store))
-    store[key] = "x"
+    store[key] = {str(SESSION): "x"}
     check("too-long rules refused, old rules kept",
-          replies.says_rules_too_long(say("Brand rules: " + "y" * (protocols.MAX_BRAND_RULES_CHARS + 1))) and store[key] == "x")
+          replies.says_rules_too_long(say("Brand rules: " + "y" * (protocols.MAX_BRAND_RULES_CHARS + 1))) and store[key][str(SESSION)] == "x")
     check("clear", replies.says_rules_cleared(say("clear brand rules")) and key not in store)
 
 # The no-review prompt tells the model the limits, so it can answer questions about them.

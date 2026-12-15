@@ -59,7 +59,12 @@ print("PASS host pinning:", seen[0])
 sent = []
 
 
+SESSION = uuid.UUID(int=1)  # one chat
+
+
 class Ctx:
+    session = SESSION
+
     def __init__(self):
         self.logger = mock.Mock()
         self.storage = mock.Mock(get=lambda k: None, set=lambda k, v: None)

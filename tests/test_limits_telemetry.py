@@ -28,7 +28,12 @@ from uagents_core.identity import Identity  # noqa: E402
 identity = Identity.generate()
 
 
+SESSION = uuid.UUID(int=1)  # one chat
+
+
 class Ctx:
+    session = SESSION
+
     def __init__(self, store=None):
         self.sent = []
         self.store = {} if store is None else store
@@ -138,7 +143,7 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
     run(ctx, msg(text("Brand rules: " + "x" * 1001)))
     check("long brand rules rejected", replies.says_rules_too_long(ctx.last()) and not ctx.store)
     run(ctx, msg(text("Brand rules: " + "x" * 1000)))
-    check("1000-char brand rules saved", ctx.store.get("brand_rules:agent1alice") == "x" * 1000)
+    check("1000-char brand rules saved", ctx.store.get("brand_rules:agent1alice") == {str(SESSION): "x" * 1000})
 
     # --- text cap on the note sent to the model ---
     prompts.clear()

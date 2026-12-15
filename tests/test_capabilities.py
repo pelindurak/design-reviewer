@@ -29,7 +29,12 @@ class Store(dict):
         self.pop(k, None)
 
 
+SESSION = uuid.UUID(int=1)  # one chat
+
+
 class Ctx:
+    session = SESSION
+
     def __init__(self, store):
         self.sent = []
         self.store = store
@@ -160,13 +165,13 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
     # Brand rules alone, no review yet: saved, then asks for a screenshot.
     check("brand rules alone asks for a screenshot",
           saved_and_asks(say(text("Brand rules: primary color #0056b3, Roboto font, concise language")))
-          and store.get("brand_rules:agent1alice") == "primary color #0056b3, Roboto font, concise language")
+          and store.get("brand_rules:agent1alice") == {str(SESSION): "primary color #0056b3, Roboto font, concise language"})
     # Brand rules plus a fix request, no review yet: saved, then the model answers with the rules.
     reply = say(text("Brand rules: #0056b3, Roboto, concise language. How do I fix number 2?"))
     system, prompt = model_calls[-1][0]["content"], model_calls[-1][1]["content"]
     check("brand rules + fix 2, no review",
           saved_model(reply)
-          and store.get("brand_rules:agent1alice") == "#0056b3, Roboto, concise language."
+          and store["brand_rules:agent1alice"][str(SESSION)] == "#0056b3, Roboto, concise language."
           and "#0056b3, Roboto" in system and "How do I fix number 2?" in prompt, (system, prompt))
     store.remove("brand_rules:agent1alice")
 
@@ -182,12 +187,12 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
 
     # Review, then free-form follow-ups all reach the model with the saved review.
     reply = say(text("my page"), attachment())
-    check("review", reply.startswith("MODEL#") and store["last_review:agent1alice"] == reply)
+    check("review", reply.startswith("MODEL#") and store["last_review:agent1alice"][str(SESSION)] == reply)
     for q in ["why is the button weak?", "rewrite the headline", "how do I fix number 2?"]:
         reply = say(text(q))
         prompt = model_calls[-1][1]["content"]
         check(f"follow-up {q!r}", reply.startswith("MODEL#") and q in prompt
-              and store["last_review:agent1alice"] in prompt, prompt)
+              and store["last_review:agent1alice"][str(SESSION)] in prompt, prompt)
 
     # Help still works after a review (not treated as a follow-up).
     n = len(model_calls)
@@ -208,7 +213,7 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
     # A greeting before brand rules still saves them.
     reply = say(text("Hi, Brand rules: navy, Lato"))
     check("greeting + brand rules", replies.greets(reply) and saved_and_asks(reply)
-          and store.get("brand_rules:agent1alice") == "navy, Lato")
+          and store.get("brand_rules:agent1alice") == {str(SESSION): "navy, Lato"})
     store.remove("brand_rules:agent1alice")
 
     # Brand rules plus a fix request after a review: saved, and the follow-up
@@ -218,7 +223,7 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
     check("brand rules + fix 2 after review",
           saved_model(reply)
           and "Fix number 2" in prompt
-          and store["last_review:agent1alice"] in prompt
+          and store["last_review:agent1alice"][str(SESSION)] in prompt
           and "#0056b3, Roboto, concise language" in system, (system, prompt))
     store.remove("brand_rules:agent1alice")
 

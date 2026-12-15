@@ -55,7 +55,12 @@ for checker, good, bad in [
 
 
 # --- The agent, with a model that words things its own way ---
+SESSION = uuid.UUID(int=1)  # one chat
+
+
 class Ctx:
+    session = SESSION
+
     def __init__(self, store):
         self.sent = []
         self.logger = mock.Mock()
@@ -126,7 +131,7 @@ with mock.patch.object(protocols.client.chat.completions, "create", model):
     check("description sent in full", described in model.call_args.kwargs["messages"][1]["content"])
 
     # After a review, a message that mentions an image is still a follow-up.
-    store = {"last_review:agent1carol": "1. Enlarge the CTA"}
+    store = {"last_review:agent1carol": {str(SESSION): "1. Enlarge the CTA"}}
     model.return_value = completion("Make it 48px tall.")
     check("follow-up about an image", say("Rewrite the headline in this screenshot", store) == "Make it 48px tall.")
     check("follow-up has the review", "1. Enlarge the CTA" in model.call_args.kwargs["messages"][1]["content"])

@@ -33,7 +33,7 @@ Every screen is checked against the questions that decide whether visitors stay 
 
 ## Ask follow-up questions
 
-After a review, ask anything about it. Design Reviewer remembers your latest review, so you can go deeper:
+After a review, ask anything about it. Design Reviewer remembers your latest review for the rest of the chat, so you can go deeper:
 
 - *"How do I fix number 2?"* gets a step-by-step fix with exact sizes, spacing, colors or copy.
 - *"Rewrite the headline"* gets 2–3 ready-to-use options.
@@ -41,7 +41,7 @@ After a review, ask anything about it. Design Reviewer remembers your latest rev
 
 ## Keep reviews on-brand
 
-Tell Design Reviewer your brand once and every review follows it:
+Tell Design Reviewer your brand at the start of a chat and every review in that chat follows it:
 
 - **Save:** send a message starting with `Brand rules:`, for example *"Brand rules: primary color #0F766E, Inter font, friendly and concise tone"*.
 - **Check:** send *"show brand rules"*.

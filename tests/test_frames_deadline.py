@@ -27,7 +27,12 @@ from uagents_core.identity import Identity  # noqa: E402
 identity = Identity.generate()
 
 
+SESSION = uuid.UUID(int=1)  # one chat
+
+
 class Ctx:
+    session = SESSION
+
     def __init__(self):
         self.sent = []
         self.store = {}
@@ -106,7 +111,7 @@ check("start-session + text answered",
 ctx = Ctx()
 run(ctx, msg(text("Brand rules: use teal")))
 check("brand rules saved", replies.says_rules_saved(ctx.replies()[-1])
-      and replies.asks_for_screenshot(ctx.replies()[-1]) and ctx.store["brand_rules:agent1alice"] == "use teal")
+      and replies.asks_for_screenshot(ctx.replies()[-1]) and ctx.store["brand_rules:agent1alice"] == {str(SESSION): "use teal"})
 
 with mock.patch.object(protocols, "call_model", lambda c, m: ""):
     ctx = Ctx()
@@ -117,7 +122,7 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
      mock.patch.object(protocols, "call_model", fast_model):
     ctx = Ctx()
     run(ctx, msg(text("my landing page"), attachment()))
-    check("review sent and saved", ctx.replies() == ["Verdict: solid."] and ctx.store.get("last_review:agent1alice") == "Verdict: solid.", ctx.sent)
+    check("review sent and saved", ctx.replies() == ["Verdict: solid."] and ctx.store.get("last_review:agent1alice") == {str(SESSION): "Verdict: solid."}, ctx.sent)
     run(ctx, msg(text("how do I fix number 2?")))
     check("follow-up after review", ctx.replies()[-1] == "Verdict: solid.", ctx.sent)
 
@@ -152,7 +157,7 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
           and not replies.says_failed(ctx.replies()[-1]), ctx.sent)
     # With a saved review, a slow follow-up still gets the error reply.
     ctx = Ctx()
-    ctx.store["last_review:agent1alice"] = "1. Fix the CTA"
+    ctx.store["last_review:agent1alice"] = {str(SESSION): "1. Fix the CTA"}
     run(ctx, msg(text("how do I fix number 1?")))
     check("deadline with review: error reply", replies.says_failed(ctx.replies()[-1]), ctx.sent)
 
