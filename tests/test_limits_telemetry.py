@@ -102,7 +102,7 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
     check("follow-up counts toward the limit", ctx.last() == protocols.RATE_LIMIT_REPLY)
     calls_before = len(prompts)
     run(ctx, msg(text("Brand rules: teal")))
-    check("brand rules not rate limited", ctx.last() == "Saved your brand rules." and len(prompts) == calls_before)
+    check("brand rules not rate limited", ctx.last().startswith(protocols.BRAND_RULES_SAVED) and len(prompts) == calls_before)
 
     other = Ctx()
     run(other, msg(attachment()), sender="agent1bob")

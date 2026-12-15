@@ -103,11 +103,11 @@ check("start-session + text answered",
 # 3. Existing behaviour unchanged.
 ctx = Ctx()
 run(ctx, msg(text("Brand rules: use teal")))
-check("brand rules saved", ctx.replies() == ["Saved your brand rules."] and ctx.store["brand_rules:agent1alice"] == "use teal")
+check("brand rules saved", ctx.replies() == [protocols.BRAND_RULES_SAVED_NO_REVIEW_REPLY] and ctx.store["brand_rules:agent1alice"] == "use teal")
 
 ctx = Ctx()
 run(ctx, msg(text("how do I fix number 2?")))
-check("follow-up without review", ctx.replies() == [protocols.NO_REVIEW_YET_REPLY], ctx.sent)
+check("follow-up without review", ctx.replies() == [protocols.no_review_reply(2)], ctx.sent)
 
 with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
      mock.patch.object(protocols, "call_model", fast_model):

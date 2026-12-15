@@ -89,7 +89,9 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
      mock.patch.object(protocols, "call_model", fake_model):
 
     # Help, in several phrasings, never calls the model.
-    for phrase in ["HELP", "What can you do?", "how does this work", "menu"]:
+    for phrase in ["HELP", "What can you do?", "how does this work", "menu",
+                   "Tell me what you were created to do", "What is your purpose?", "Who are you?",
+                   "Can you tell me what this agent does?", "what are you for"]:
         check(f"help for {phrase!r}", say(text(phrase)) == protocols.HELP_REPLY)
 
     # A greeting on its own gets a greeting back, then the help menu.
@@ -98,6 +100,10 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
         check(f"greeting {phrase!r}", say(text(phrase)) == greet + protocols.HELP_REPLY)
     check("'hi, help' greets then helps", say(text("hi, help")) == greet + protocols.HELP_REPLY)
     check("help and greetings used no model calls", model_calls == [])
+
+    # Design questions that look a little like "what can you do" are not help.
+    for phrase in ["what is this button for?", "what can you do about the button?"]:
+        check(f"not help: {phrase!r}", say(text(phrase)) != protocols.HELP_REPLY)
 
     # Words that only start like a greeting are not greetings.
     for phrase in ["history page review", "highlight the button", "they look off"]:
@@ -108,7 +114,7 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
     check("'hi, rewrite my headline' greets then asks for a screenshot",
           say(text("hi, rewrite my headline")) == greet + protocols.NO_IMAGE_REPLY)
     check("'Hello! how do I fix number 2?' greets then says no review yet",
-          say(text("Hello! how do I fix number 2?")) == greet + protocols.NO_REVIEW_YET_REPLY)
+          say(text("Hello! how do I fix number 2?")) == greet + protocols.no_review_reply(2))
 
     # Brand rules lifecycle.
     check("show with none", say(text("show brand rules")) == protocols.NO_BRAND_RULES_REPLY)
@@ -120,7 +126,24 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
     check("commands used no model calls", model_calls == [])
 
     # Before any review: numbered follow-up vs other text.
-    check("numbered follow-up, no review", say(text("how do I fix number 2?")) == protocols.NO_REVIEW_YET_REPLY)
+    check("numbered follow-up, no review", say(text("how do I fix number 2?")) == protocols.no_review_reply(2))
+    check("'Explain fix 3' says no previous review for fix 3",
+          say(text("Explain fix 3 in more detail")) == protocols.no_review_reply(3))
+    check("'third fix' wording is understood",
+          say(text("Can you give more detail on the third fix?")) == protocols.no_review_reply(3))
+
+    # Brand rules alone, no review yet: saved, then asks for a screenshot.
+    check("brand rules alone asks for a screenshot",
+          say(text("Brand rules: primary color #0056b3, Roboto font, concise language"))
+          == protocols.BRAND_RULES_SAVED_NO_REVIEW_REPLY
+          and store.get("brand_rules:agent1alice") == "primary color #0056b3, Roboto font, concise language")
+    # Brand rules plus a fix request, no review yet: saved, and says which fix it cannot find.
+    check("brand rules + fix 2, no review",
+          say(text("Brand rules: #0056b3, Roboto, concise language. How do I fix number 2?"))
+          == protocols.BRAND_RULES_SAVED + "\n\n" + protocols.no_review_reply(2)
+          and store.get("brand_rules:agent1alice") == "#0056b3, Roboto, concise language.")
+    store.remove("brand_rules:agent1alice")
+    check("brand rule commands and no-review replies used no model calls", model_calls == [])
     check("free text, no review", say(text("why is the button weak")) == protocols.NO_IMAGE_REPLY)
 
     # Review, then free-form follow-ups all reach the model with the saved review.
@@ -147,8 +170,26 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
           and 'User note about this screenshot: "mobile signup page"' in prompt, prompt)
 
     # A greeting before brand rules still saves them.
-    check("greeting + brand rules", say(text("Hi, Brand rules: navy, Lato")) == greet + "Saved your brand rules."
+    check("greeting + brand rules", say(text("Hi, Brand rules: navy, Lato")) == greet + protocols.BRAND_RULES_SAVED_WITH_REVIEW_REPLY
           and store.get("brand_rules:agent1alice") == "navy, Lato")
+    store.remove("brand_rules:agent1alice")
+
+    # Brand rules plus a fix request after a review: saved, and the follow-up
+    # reaches the model with the review, the fix number and the brand rules.
+    reply = say(text("Fix number 2 using my brand rules: #0056b3, Roboto, concise language"))
+    system, prompt = model_calls[-1][0]["content"], model_calls[-1][1]["content"]
+    check("brand rules + fix 2 after review",
+          reply.startswith(protocols.BRAND_RULES_SAVED + "\n\nMODEL#")
+          and '"Fix number 2"' in prompt and "fix number 2 in the review" in prompt
+          and store["last_review:agent1alice"] in prompt
+          and "#0056b3, Roboto, concise language" in system, (system, prompt))
+    store.remove("brand_rules:agent1alice")
+
+    # Brand rules sent with a screenshot: saved, and the screenshot is reviewed with them.
+    reply = say(text("Brand rules: navy, Lato"), attachment())
+    check("brand rules + screenshot is reviewed",
+          reply.startswith(protocols.BRAND_RULES_SAVED + "\n\nMODEL#")
+          and "navy, Lato" in model_calls[-1][0]["content"], reply)
     store.remove("brand_rules:agent1alice")
 
     # Commands with an attachment are reviewed, not treated as commands.
