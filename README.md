@@ -1,3 +1,5 @@
+![Design Reviewer banner: a pen nib surrounded by design tools](images/banner.jpg)
+
 # Design Reviewer
 
 **A senior designer's second pair of eyes, in about 20 seconds.** Send a screenshot of your landing page or app screen and get a short, specific critique: what to fix first, exactly how to fix it, and what's already working.
