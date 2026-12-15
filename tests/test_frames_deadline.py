@@ -105,9 +105,10 @@ ctx = Ctx()
 run(ctx, msg(text("Brand rules: use teal")))
 check("brand rules saved", ctx.replies() == [protocols.BRAND_RULES_SAVED_NO_REVIEW_REPLY] and ctx.store["brand_rules:agent1alice"] == "use teal")
 
-ctx = Ctx()
-run(ctx, msg(text("how do I fix number 2?")))
-check("follow-up without review", ctx.replies() == [protocols.no_review_reply(2)], ctx.sent)
+with mock.patch.object(protocols, "call_model", lambda c, m: ""):
+    ctx = Ctx()
+    run(ctx, msg(text("how do I fix number 2?")))
+    check("model failure without review: fixed reply", ctx.replies() == [protocols.no_review_reply(2)], ctx.sent)
 
 with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
      mock.patch.object(protocols, "call_model", fast_model):
@@ -135,6 +136,20 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
     # when the reply was sent instead of total runtime.
     check("deadline fallback reply", ctx.replies() == [protocols.ERROR_REPLY], ctx.sent)
     check("late review not saved", "last_review:agent1alice" not in ctx.store, ctx.store)
+
+    # No screenshot and no review: past the deadline the fixed reply is sent, not the
+    # "review failed" error, since there was no review to fail.
+    ctx = Ctx()
+    run(ctx, msg(text("Explain fix 3 in more detail")))
+    check("deadline without review: fixed reply", ctx.replies() == [protocols.no_review_reply(3)], ctx.sent)
+    ctx = Ctx()
+    run(ctx, msg(text("what makes a good CTA?")))
+    check("deadline without review, free text: fixed reply", ctx.replies() == [protocols.NO_IMAGE_REPLY], ctx.sent)
+    # With a saved review, a slow follow-up still gets the error reply.
+    ctx = Ctx()
+    ctx.store["last_review:agent1alice"] = "1. Fix the CTA"
+    run(ctx, msg(text("how do I fix number 1?")))
+    check("deadline with review: error reply", ctx.replies() == [protocols.ERROR_REPLY], ctx.sent)
 
 
 async def timed():

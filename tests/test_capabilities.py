@@ -110,11 +110,12 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
         check(f"no greeting for {phrase!r}",
               not say(text(phrase)).startswith(protocols.GREETING_REPLY))
 
-    # A greeting before a request: greet, then handle the request as usual.
-    check("'hi, rewrite my headline' greets then asks for a screenshot",
-          say(text("hi, rewrite my headline")) == greet + protocols.NO_IMAGE_REPLY)
-    check("'Hello! how do I fix number 2?' greets then says no review yet",
-          say(text("Hello! how do I fix number 2?")) == greet + protocols.no_review_reply(2))
+    # A greeting before a request: greet, then only the request reaches the model.
+    reply = say(text("hi, rewrite my headline"))
+    prompt = model_calls[-1][1]["content"]
+    check("'hi, rewrite my headline' greets then asks the model",
+          reply.startswith(greet + "MODEL#") and '"rewrite my headline"' in prompt
+          and "no previous review" in prompt, prompt)
 
     # Brand rules lifecycle.
     check("show with none", say(text("show brand rules")) == protocols.NO_BRAND_RULES_REPLY)
@@ -123,35 +124,56 @@ with mock.patch.object(protocols, "fetch_image_data_url", lambda i, it: "data:im
     check("show saved rules", say(text("Show brand rules")) == "Your brand rules:\n\nteal, Inter")
     check("clear saved rules", say(text("clear brand rules")) == protocols.BRAND_RULES_CLEARED_REPLY
           and "brand_rules:agent1alice" not in store)
-    check("commands used no model calls", model_calls == [])
+    n = len(model_calls)
+    check("commands used no model calls", len(model_calls) == n)
 
-    # Before any review: numbered follow-up vs other text.
-    check("numbered follow-up, no review", say(text("how do I fix number 2?")) == protocols.no_review_reply(2))
-    check("'Explain fix 3' says no previous review for fix 3",
-          say(text("Explain fix 3 in more detail")) == protocols.no_review_reply(3))
-    check("'third fix' wording is understood",
-          say(text("Can you give more detail on the third fix?")) == protocols.no_review_reply(3))
+    # Before any review: messages reach the model, told there is no review, and
+    # a numbered fix is named so the model says it has no review to take it from.
+    protocols._model_calls.clear()
+    for q, fix in [("how do I fix number 2?", 2), ("Explain fix 3 in more detail", 3),
+                   ("Can you give more detail on the third fix?", 3)]:
+        reply = say(text(q))
+        prompt = model_calls[-1][1]["content"]
+        check(f"no review, {q!r}", reply.startswith("MODEL#") and f'"{q}"' in prompt
+              and "no previous review" in prompt and f"fix number {fix}" in prompt, prompt)
+    for q in ["What makes a good call-to-action button?", "What's the weather in London today?"]:
+        reply = say(text(q))
+        prompt = model_calls[-1][1]["content"]
+        check(f"no review, free text {q!r}", reply.startswith("MODEL#") and "fix number" not in prompt
+              and "Do not describe, guess or review a design you have not seen" in prompt, prompt)
 
     # Brand rules alone, no review yet: saved, then asks for a screenshot.
     check("brand rules alone asks for a screenshot",
           say(text("Brand rules: primary color #0056b3, Roboto font, concise language"))
           == protocols.BRAND_RULES_SAVED_NO_REVIEW_REPLY
           and store.get("brand_rules:agent1alice") == "primary color #0056b3, Roboto font, concise language")
-    # Brand rules plus a fix request, no review yet: saved, and says which fix it cannot find.
+    # Brand rules plus a fix request, no review yet: saved, then the model answers with the rules.
+    reply = say(text("Brand rules: #0056b3, Roboto, concise language. How do I fix number 2?"))
+    system, prompt = model_calls[-1][0]["content"], model_calls[-1][1]["content"]
     check("brand rules + fix 2, no review",
-          say(text("Brand rules: #0056b3, Roboto, concise language. How do I fix number 2?"))
-          == protocols.BRAND_RULES_SAVED + "\n\n" + protocols.no_review_reply(2)
-          and store.get("brand_rules:agent1alice") == "#0056b3, Roboto, concise language.")
+          reply.startswith(protocols.BRAND_RULES_SAVED + "\n\nMODEL#")
+          and store.get("brand_rules:agent1alice") == "#0056b3, Roboto, concise language."
+          and "#0056b3, Roboto" in system and '"How do I fix number 2?"' in prompt, (system, prompt))
     store.remove("brand_rules:agent1alice")
-    check("brand rule commands and no-review replies used no model calls", model_calls == [])
-    check("free text, no review", say(text("why is the button weak")) == protocols.NO_IMAGE_REPLY)
+
+    # Over the hourly limit with no review: the fixed reply, not the limit message.
+    for _ in range(protocols.MAX_MODEL_CALLS_PER_HOUR):
+        protocols.allow_model_call("agent1alice")
+    n = len(model_calls)
+    check("over limit, numbered fix: fixed reply",
+          say(text("how do I fix number 2?")) == protocols.no_review_reply(2) and len(model_calls) == n)
+    check("over limit, free text: fixed reply",
+          say(text("why is the button weak")) == protocols.NO_IMAGE_REPLY and len(model_calls) == n)
+    protocols._model_calls.clear()
 
     # Review, then free-form follow-ups all reach the model with the saved review.
-    check("review", say(text("my page"), attachment()) == "MODEL#1")
+    reply = say(text("my page"), attachment())
+    check("review", reply.startswith("MODEL#") and store["last_review:agent1alice"] == reply)
     for q in ["why is the button weak?", "rewrite the headline", "how do I fix number 2?"]:
         reply = say(text(q))
         prompt = model_calls[-1][1]["content"]
-        check(f"follow-up {q!r}", reply.startswith("MODEL#") and q in prompt and "MODEL#1" in prompt, prompt)
+        check(f"follow-up {q!r}", reply.startswith("MODEL#") and q in prompt
+              and store["last_review:agent1alice"] in prompt, prompt)
 
     # Help still works after a review (not treated as a follow-up).
     n = len(model_calls)
