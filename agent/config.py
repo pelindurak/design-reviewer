@@ -14,15 +14,14 @@ REQUEST_TIMEOUT_SECONDS = 15  # keeps the full reply inside the 20-second budget
 # user gets the error reply instead of waiting.
 REPLY_DEADLINE_SECONDS = 18
 
-# Per-sender limits. Every review and follow-up is charged to the owner's
+# Per-sender limits. Every message is answered by the model and charged to the owner's
 # ASI:One token quota, so cap how much one sender can use.
-MAX_MODEL_CALLS_PER_HOUR = 10  # reviews + follow-ups, per sender
+MAX_MODEL_CALLS_PER_HOUR = 30  # every message counts, per sender
 MAX_IMAGES_PER_MESSAGE = 2
 MAX_BRAND_RULES_CHARS = 1000
 # Chats per sender whose brand rules and last review are kept; the oldest go first.
 MAX_SAVED_CHATS = 20
-MAX_TEXT_CHARS = 500  # user note / follow-up question passed to the model
-MAX_DESCRIPTION_CHARS = 1500  # message sent before any review; may describe a screen in words
+MAX_TEXT_CHARS = 1500  # user message passed to the model; may describe a screen in words
 MAX_TRACKED_SENDERS = 1000  # bound on the in-memory rate-limit table
 
 # Merry Shipmas usage telemetry. Set both as hosted secrets

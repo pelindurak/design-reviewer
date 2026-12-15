@@ -47,9 +47,9 @@ After a review, ask anything about it. Design Reviewer remembers your latest rev
 
 Tell Design Reviewer your brand at the start of a chat and every review in that chat follows it:
 
-- **Save:** send a message starting with `Brand rules:`, for example *"Brand rules: primary color #0F766E, Inter font, friendly and concise tone"*.
-- **Check:** send *"show brand rules"*.
-- **Reset:** send *"clear brand rules"*.
+- **Save:** tell it your brand in your own words, for example *"Brand rules: primary color #0F766E, Inter font, friendly and concise tone"*.
+- **Check:** ask *"what are my brand rules?"*
+- **Change or reset:** say *"make the primary color navy"* or *"clear my brand rules"*.
 
 ## Tips for the best reviews
 

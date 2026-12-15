@@ -4,6 +4,7 @@ No network calls: downloads and the model are faked."""
 import asyncio
 import json
 import pathlib
+import re
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -45,8 +46,14 @@ class Ctx:
 
 
 def fake_model(ctx, messages):
+    """Follows the rules and review it is given; "Brand rules: x" saves, "clear" clears."""
     prompts.append(json.dumps(messages))
-    return REVIEW
+    asked = json.dumps(messages[1]["content"])
+    if "clear brand rules" in asked:
+        return "ACTION: clear_brand_rules\nCleared."
+    if match := re.search(r'Brand rules: ([^\\"]+)', asked):
+        return f"ACTION: save_brand_rules | {match[1]}\nSaved."
+    return f"ACTION: none\n{REVIEW}"
 
 
 def say(session, message, *attachments):
@@ -71,63 +78,33 @@ def screenshot():
         resource=Resource(uri="agent-storage://agentverse.ai/x", metadata={}))
 
 
+def sees(session):
+    """Which saved things the model is given in this chat."""
+    prompt = say(session, "what do you remember?")[1]
+    return {x for x in (REVIEW, "use teal", "use navy") if x in prompt}
+
+
 first, second = uuid.uuid4(), uuid.uuid4()
 with mock.patch.object(protocols, "call_model", fake_model), \
      mock.patch.object(protocols, "fetch_image_data_url", lambda i, a: "data:image/png;base64,AA=="):
-    reply, _ = say(first, "Brand rules: use teal")
-    check("saving rules says it's for this chat", "for this chat" in reply, reply)
+    say(first, "Brand rules: use teal")
     say(first, "review this", screenshot())
+    check("same chat: review and brand rules remembered", sees(first) == {REVIEW, "use teal"}, store)
+    check("new chat: starts with nothing", sees(second) == set(), store)
 
-    _, prompt = say(first, "how do I fix number 1?")
-    check("same chat: follow-up uses the review and brand rules",
-          REVIEW in prompt and "use teal" in prompt, prompt)
-    check("follow-up: model told memory is per chat", protocols.MEMORY_NOTE in prompt, prompt)
-
-    _, prompt = say(second, "how do I fix number 1?")
-    check("new chat: old review not used", prompt and REVIEW not in prompt, prompt)
-    check("new chat: model told memory is per chat", protocols.MEMORY_NOTE in prompt, prompt)
-    check("new chat: old brand rules not used", "use teal" not in prompt, prompt)
-    for command in ("show brand rules", "clear brand rules"):
-        reply, _ = say(second, command)
-        check(f"new chat: {command} finds none", reply == protocols.NO_BRAND_RULES_REPLY, reply)
-    reply, _ = say(first, "show brand rules")
-    check("same chat: brand rules still saved", "use teal" in reply, reply)
-
-    long_text = "A pricing page. " * 50 + "END"
-    _, prompt = say(second, long_text)
-    check("new chat: long screen description read in full", "END" in prompt, prompt)
-
-    reply, _ = say(second, "Brand rules: use navy")
-    check("new chat: saving rules doesn't mention a last review",
-          reply == protocols.BRAND_RULES_SAVED_NO_REVIEW_REPLY, reply)
-
-    _, prompt = say(second, "review this", screenshot())
-    check("new chat: review follows only its own brand rules",
-          "use navy" in prompt and "use teal" not in prompt, prompt)
-    _, prompt = say(second, "how do I fix number 1?")
-    check("new chat: its own review is used", REVIEW in prompt, prompt)
-
-    # Going back to the first chat: the second chat's rules and review changed nothing.
-    _, prompt = say(first, "how do I fix number 1?")
-    check("back in first chat: its own rules and review", REVIEW in prompt
-          and "use teal" in prompt and "use navy" not in prompt, prompt)
+    say(second, "Brand rules: use navy")
+    check("new chat: only its own rules", sees(second) == {"use navy"}, store)
+    check("back in first chat: its own rules and review", sees(first) == {REVIEW, "use teal"}, store)
     say(second, "clear brand rules")
-    reply, _ = say(second, "show brand rules")
-    check("clear: this chat's rules are gone", reply == protocols.NO_BRAND_RULES_REPLY, reply)
-    reply, _ = say(first, "show brand rules")
-    check("clear: other chats keep theirs", "use teal" in reply, reply)
+    check("clear: this chat only", sees(second) == set() and sees(first) == {REVIEW, "use teal"}, store)
 
     # Only the most recent chats are kept.
     for i in range(protocols.MAX_SAVED_CHATS):
         say(uuid.uuid4(), f"Brand rules: rule {i}")
-    check("saved chats are capped",
-          len(store[f"brand_rules:{SENDER}"]) == protocols.MAX_SAVED_CHATS)
-    reply, _ = say(first, "show brand rules")
-    check("the oldest chat is dropped first", reply == protocols.NO_BRAND_RULES_REPLY, reply)
+    check("saved chats are capped", len(store[f"brand_rules:{SENDER}"]) == protocols.MAX_SAVED_CHATS)
+    check("the oldest chat is dropped first", sees(first) == {REVIEW}, store)
 
     # Values saved by earlier versions are plain strings with no chat.
     store[f"last_review:{SENDER}"] = REVIEW
     store[f"brand_rules:{SENDER}"] = "use teal"
-    _, prompt = say(second, "how do I fix number 1?")
-    check("data saved by an older version is ignored",
-          prompt and REVIEW not in prompt and "use teal" not in prompt, prompt)
+    check("data saved by an older version is ignored", sees(first) == set(), store)

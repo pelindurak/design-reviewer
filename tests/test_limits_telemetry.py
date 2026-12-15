@@ -15,7 +15,6 @@ sys.path.insert(0, AGENT_DIR)
 
 import http_client  # noqa: E402
 import protocols  # noqa: E402
-import replies  # noqa: E402
 from uagents_core.contrib.protocols.chat import (  # noqa: E402
     ChatMessage,
     Resource,
@@ -96,19 +95,16 @@ def check(name, cond, detail=""):
 with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
      mock.patch.object(protocols, "call_model", fake_model):
 
-    # --- rate limit: 10 model calls per hour per sender ---
+    # --- rate limit: 30 model calls per hour per sender ---
     protocols._model_calls.clear()
     ctx = Ctx()
-    for _ in range(10):
+    for _ in range(30):
         run(ctx, msg(attachment()))
-    check("10 reviews allowed", ctx.sent == ["Verdict: ok."] * 10, ctx.sent)
+    check("30 reviews allowed", ctx.sent == ["Verdict: ok."] * 30, ctx.sent)
     run(ctx, msg(attachment()))
-    check("11th review blocked", replies.says_rate_limited(ctx.last()))
+    check("31st review blocked", ctx.last() == protocols.RATE_LIMIT_REPLY)
     run(ctx, msg(text("how do I fix number 2?")))
-    check("follow-up counts toward the limit", replies.says_rate_limited(ctx.last()))
-    calls_before = len(prompts)
-    run(ctx, msg(text("Brand rules: teal")))
-    check("brand rules not rate limited", replies.says_rules_saved(ctx.last()) and len(prompts) == calls_before)
+    check("text messages count toward the limit", ctx.last() == protocols.RATE_LIMIT_REPLY)
 
     other = Ctx()
     run(other, msg(attachment()), sender="agent1bob")
@@ -140,16 +136,18 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
 
     # --- brand rules length ---
     ctx = Ctx()
-    run(ctx, msg(text("Brand rules: " + "x" * 1001)))
-    check("long brand rules rejected", replies.says_rules_too_long(ctx.last()) and not ctx.store)
-    run(ctx, msg(text("Brand rules: " + "x" * 1000)))
+    for n in (1001, 1000):
+        with mock.patch.object(protocols, "call_model", lambda c, m: f"ACTION: save_brand_rules | {'x' * n}\nSaved."):
+            run(ctx, msg(text("Brand rules: " + "x" * n)))
+        if n > 1000:
+            check("long brand rules rejected", ctx.last() == protocols.BRAND_RULES_TOO_LONG_REPLY and not ctx.store)
     check("1000-char brand rules saved", ctx.store.get("brand_rules:agent1alice") == {str(SESSION): "x" * 1000})
 
     # --- text cap on the note sent to the model ---
     prompts.clear()
-    run(ctx, msg(text("N" * 2000), attachment()))
+    run(ctx, msg(text("N" * 3000), attachment()))
     user_prompt = prompts[-1][1]["content"][0]["text"]
-    check("note cut to 500 chars", "N" * 500 in user_prompt and "N" * 501 not in user_prompt)
+    check("note cut to 1500 chars", "N" * 1500 in user_prompt and "N" * 1501 not in user_prompt)
 
 
 # --- usage ping ---

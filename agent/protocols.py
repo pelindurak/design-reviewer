@@ -19,7 +19,6 @@ from config import (
     API_KEY,
     BASE_URL,
     MAX_BRAND_RULES_CHARS,
-    MAX_DESCRIPTION_CHARS,
     MAX_IMAGES_PER_MESSAGE,
     MAX_MODEL_CALLS_PER_HOUR,
     MAX_SAVED_CHATS,
@@ -43,251 +42,23 @@ client = OpenAI(
     max_retries=0,
 )
 
-# Which numbered fix a follow-up is about: "fix 3", "number two", "#2",
-# "the third fix", "2nd issue", "how do I fix the CTA in 2".
-_NUM = r"(\d{1,2}|one|two|three|first|second|third|1st|2nd|3rd)"
-_FIX_WORD = r"(?:fix(?:es)?|issue|item|point|number|problem|suggestion|recommendation|step)"
-_NUM_WORDS = {
-    "one": 1, "first": 1, "1st": 1,
-    "two": 2, "second": 2, "2nd": 2,
-    "three": 3, "third": 3, "3rd": 3,
-}
-FIX_NUMBER_PATTERNS = [
-    re.compile(rf"(?:\b{_FIX_WORD}|#)\s*(?:#|no\.\s*)?{_NUM}\b", re.IGNORECASE),
-    re.compile(rf"\b{_NUM}\s+(?:{_FIX_WORD}|one)\b", re.IGNORECASE),
-    re.compile(r"(?:how do i fix|fix|explain|more detail|detail)[^0-9]{0,40}?\b(\d{1,2})\b", re.IGNORECASE),
-]
-
-
-def extract_fix_number(text: str) -> int | None:
-    """The numbered fix a message refers to, or None."""
-    for pattern in FIX_NUMBER_PATTERNS:
-        match = pattern.search(text)
-        if match:
-            value = match.group(1).lower()
-            return int(value) if value.isdigit() else _NUM_WORDS[value]
-    return None
-
-
-NO_IMAGE_REPLY = (
-    "Please attach a screenshot (PNG or JPG) of the landing page or app screen you'd like "
-    "reviewed. Can't attach one? Describe the screen in words and I'll give feedback on that. "
-    'You can also send brand rules in a message starting with "Brand rules:", '
-    'or say "help" to see everything I can do.'
-)
-
-
-def no_review_reply(fix_number: int) -> str:
-    return (
-        f"I couldn't find a previous review from you in this chat, so I can't tell what "
-        f"fix {fix_number} refers to. Attach the screenshot (PNG or JPG) and I'll review it, "
-        f'then ask "how do I fix number {fix_number}?" for a step-by-step fix.'
-    )
-
-
-BRAND_RULES_SAVED = "Saved your brand rules for this chat."
-# Tells the model what it can promise to remember.
-MEMORY_NOTE = (
-    "Reviews and brand rules are remembered only within this chat; every new chat starts "
-    "fresh. If you mention saving or remembering them, say it is for this chat only, and "
-    "never imply they carry over to other chats."
-)
-BRAND_RULES_SAVED_NO_REVIEW_REPLY = (
-    f"{BRAND_RULES_SAVED} Now attach a screenshot (PNG or JPG) of your landing page or app "
-    "screen and I'll review it against them."
-)
-BRAND_RULES_SAVED_WITH_REVIEW_REPLY = (
-    f"{BRAND_RULES_SAVED} Attach a new screenshot (PNG or JPG) for a review that follows "
-    'them, or ask about your last review, e.g. "how do I fix number 2?", and I\'ll apply '
-    "them in the fix."
-)
-BRAND_RULES_EMPTY_REPLY = (
-    'Add your rules after "Brand rules:", e.g. "Brand rules: primary color #0F766E, '
-    'Inter font, friendly and concise tone". Nothing was saved.'
-)
-
-# "Brand rules:" anywhere in a message, e.g. "Fix number 2 using my brand rules: …".
-BRAND_RULES_PATTERN = re.compile(r"\bbrand\s+rules?\s*:", re.IGNORECASE)
-# Where a request starts inside a sentence of brand rules ("… concise tone — now fix 2").
-REQUEST_START_PATTERN = re.compile(
-    r"(?:^|[\s,;:—–-])(?=(?:now|then|please|and\s+(?:now|then)|can you|could you|how|what|"
-    r"why|explain|apply|fix|rewrite|redo|show me)\b)",
-    re.IGNORECASE,
-)
-REQUEST_HINT_PATTERN = re.compile(
-    r"\?|\b(?:fix|rewrite|explain|review|improve|change|apply|redo|update|check|why|how|what)\b",
-    re.IGNORECASE,
-)
-
-
-def split_brand_rules(text: str) -> tuple[str, str] | None:
-    """(rules, request) if the message sets brand rules, else None.
-
-    The request is whatever else the message asks for, e.g. "fix number 2" in
-    "Brand rules: #0056b3, Roboto. How do I fix number 2?"."""
-    match = BRAND_RULES_PATTERN.search(text)
-    if not match:
-        return None
-    before = text[: match.start()].strip(" ,;:—–-")
-    # "Fix number 2 using my brand rules:" -> "Fix number 2"
-    before = re.sub(
-        r"(?:\s+(?:using|with|per|following|applying|based on|and))?"
-        r"(?:\s+(?:my|our|the|these))?\s*$",
-        "",
-        before,
-        flags=re.IGNORECASE,
-    )
-    rules_parts, request_parts = [], []
-    if before and REQUEST_HINT_PATTERN.search(before):
-        request_parts.append(before)
-    for sentence in re.split(r"(?<=[.?!])\s+", text[match.end():].strip()):
-        if not sentence:
-            continue
-        if "?" in sentence or extract_fix_number(sentence) is not None:
-            starts = [m.start() for m in REQUEST_START_PATTERN.finditer(sentence)]
-            cut = starts[0] if starts else 0
-            rules_parts.append(sentence[:cut].strip(" ,;:—–-"))
-            request_parts.append(sentence[cut:].strip(" ,;:—–-"))
-        else:
-            rules_parts.append(sentence)
-    rules = " ".join(part for part in rules_parts if part).strip()
-    request = " ".join(part for part in request_parts if part).strip()
-    return rules, request
-ERROR_REPLY = "Sorry — the review failed or timed out. Please try sending the screenshot again."
+# System notices: the only fixed replies, for when the model can't answer. Everything
+# conversational (greetings, help, brand rules, follow-ups) is written by the model.
+ERROR_REPLY = "Sorry, something went wrong or took too long. Please try again."
 RATE_LIMIT_REPLY = (
-    f"You've reached the limit of {MAX_MODEL_CALLS_PER_HOUR} reviews and follow-ups per "
-    "hour. Please try again a bit later."
+    f"You've reached the limit of {MAX_MODEL_CALLS_PER_HOUR} messages per hour. "
+    "Please try again a bit later."
 )
 BRAND_RULES_TOO_LONG_REPLY = (
-    f"Those brand rules are too long — please keep them under {MAX_BRAND_RULES_CHARS} "
+    f"Those brand rules are too long. Please keep them under {MAX_BRAND_RULES_CHARS} "
     "characters. Nothing was saved."
 )
 ATTACHMENT_UNREADABLE_REPLY = (
     "I couldn't open that attachment. Please send a PNG or JPG screenshot under 2 MB."
 )
-HELP_REPLY = f"""**Design Reviewer** — a fast second pair of eyes on your screens.
 
-- **Get a review:** attach a screenshot (PNG or JPG) of a landing page or app screen. Add a note if you like, e.g. "mobile signup page".
-- **How to attach:** use the attach button in this chat to add the image file (PNG or JPG, under 2 MB) to your message, then send it. I can't open links or file paths.
-- **No screenshot?** Describe the screen in words (main elements, text, colors, layout) and I'll give feedback on what you describe.
-- **Ask follow-ups:** after a review, ask anything — "how do I fix number 2?", "rewrite the headline", "why is the button weak?"
-- **Brand rules:** send "Brand rules: …" (colors, fonts, tone) and every review in this chat follows them. "Show brand rules" or "clear brand rules" to manage them.
-
-Up to {MAX_IMAGES_PER_MESSAGE} screenshots per message, {MAX_MODEL_CALLS_PER_HOUR} reviews and follow-ups per hour."""
-# The user says they sent an image, but the message carries none.
-IMAGE_NOT_RECEIVED_REPLY = (
-    "No image arrived with your message, so it may not have finished uploading. "
-    "Here's how to send one, and what else I can do:\n\n" + HELP_REPLY
-)
-NO_BRAND_RULES_REPLY = 'No brand rules saved in this chat. Send a message starting with "Brand rules:" to add some.'
-BRAND_RULES_CLEARED_REPLY = "Your brand rules are cleared."
-
-# Short commands, matched on the message lowercased with punctuation removed.
-HELP_COMMANDS = {
-    "help", "start", "menu", "get started", "commands", "options", "instructions",
-    "what can you do", "what do you do", "how does this work", "how do you work",
-}
-# Questions about the agent itself ("tell me what you were created to do",
-# "who are you?", "what is your purpose"), matched on the whole normalized message.
-_ME = r"(?:you|this|this agent|this bot|design reviewer)"
-HELP_PATTERN = re.compile(
-    r"(?:(?:can you |could you |please )?tell me |explain |so )?"
-    r"(?:"
-    rf"what (?:can|do|does|did|will|could|should) {_ME}(?: actually| really)? do(?: for me)?"
-    rf"|what {_ME} (?:can do|do|does|is for|are for)(?: for me)?"
-    rf"|what (?:(?:were|was|are|is) {_ME}|{_ME} (?:were|was|are|is))(?: actually| really)?"
-    r"(?: (?:created|made|built|designed|meant|supposed|here|programmed|trained))?"
-    r"(?: to do| for| to help with)?"
-    r"|what is your (?:purpose|job|role|function|use)"
-    rf"|how (?:do|does|can|will) {_ME} (?:work|help|help me)"
-    r"|who are you|who is this|what are you"
-    r"|(?:about|introduce) yourself|about you"
-    r"|(?:i need |i want |get |show |show me |give me |send |send me |open |see )?"
-    r"(?:some |the |your |a )?(?:full |main )?(?:help(?: me)?|help menu|menu|instructions|commands)"
-    r"|(?:can|could) you help(?: me)?"
-    r"|what are (?:your|the) (?:features|capabilities|commands|options|limits|usage limits)"
-    r"|how (?:do|can|should) i (?:use (?:you|this|this agent|this bot|design reviewer)|get started|start)"
-    r"|how (?:do|can|should) i (?:attach|upload|send|share|add)(?: you)?"
-    r" (?:a |an |the |my |some )?(?:screenshot|image|picture|photo|file|attachment)s?"
-    r")(?: exactly| please)?"
-)
-SHOW_BRAND_RULES_COMMANDS ={"show brand rules", "view brand rules", "my brand rules"}
-CLEAR_BRAND_RULES_COMMANDS = {"clear brand rules", "delete brand rules", "reset brand rules"}
-
-# A greeting at the start of a message ("Hi", "Hello there!", "Hey, rewrite the
-# headline"). The reply opens with a greeting of its own; whatever follows the
-# greeting is handled as usual, and a greeting alone gets the help menu.
-GREETING_PATTERN = re.compile(
-    r"^\s*(?:hi+|hello+|he+y+|hiya|howdy|greetings|good\s+(?:morning|afternoon|evening|day))\b(?!-\w)"
-    r"(?:[\s,!.:;\-]+(?:there|all|everyone|team|design\s+reviewer)\b)?[\s,!.:;\-]*",
-    re.IGNORECASE,
-)
-GREETING_REPLY = "Hi there! 👋"
-# Pleasantries after a greeting that ask for nothing ("Hi, how are you?").
-SMALL_TALK_PATTERN = re.compile(
-    r"(?:how are you(?: doing)?(?: today)?|how is it going|how s it going|what s up|"
-    r"nice to meet you)"
-)
 # Chat clients may put the agent's address or handle before the message.
 MENTION_PATTERN = re.compile(r"^(?:\s*@(?:agent1[a-z0-9]+|design[-_]?reviewer)\b[\s,:]*)+", re.IGNORECASE)
-
-
-def split_greeting(text: str) -> tuple[bool, str]:
-    """(True, rest of the message) if text starts with a greeting, else (False, text).
-
-    A waving hand counts as a greeting. The rest is empty if it asks for nothing,
-    e.g. only emoji, punctuation or small talk."""
-    match = GREETING_PATTERN.match(text)
-    if match:
-        rest = text[match.end():].strip()
-    elif text.lstrip().startswith("👋"):
-        rest = text.lstrip()[1:].strip()
-        nested = GREETING_PATTERN.match(rest)
-        if nested:
-            rest = rest[nested.end():].strip()
-    else:
-        return False, text
-    if not re.search(r"\w", rest) or SMALL_TALK_PATTERN.fullmatch(normalize_command(rest)):
-        rest = ""
-    return True, rest
-
-
-# "Here is my screenshot", "I've attached the mockup", "Review this landing page
-# screenshot", "[image]": the user believes an image came with the message.
-_IMAGE = r"(?:screenshots?|screen\s?shots?|images?|pictures?|photos?|mockups?|attachments?)"
-IMAGE_CLAIM_PATTERN = re.compile(
-    rf"\b(?:here(?:['’]?s| is| are)|this|these|the attached|my attached)\s+(?:[\w-]+\s+){{0,4}}?{_IMAGE}\b"
-    r"|\bi(?:['’]ve| have)?\s+(?:just\s+|already\s+)?(?:attached|uploaded)\b"
-    rf"|\bi(?:['’]ve| have)?\s+(?:just\s+|already\s+)?(?:sent|shared|added)\s+(?:[\w-]+\s+){{0,4}}?{_IMAGE}\b"
-    rf"|\b(?:see|did you (?:get|receive))\s+(?:the|my)\s+(?:[\w-]+\s+){{0,3}}?{_IMAGE}\b"
-    rf"|\b(?:see attached|{_IMAGE} (?:is |are )?attached)\b"
-    rf"|[\[(<](?:attached\s+)?{_IMAGE}\b",
-    re.IGNORECASE,
-)
-# Signs that the message also says what is on the screen.
-DESCRIPTION_PATTERN = re.compile(
-    r"\b(?:shows?|showing|with an?|has|contains?|there (?:is|are)|there['’]s)\b|:\s*\w+\W+\w+",
-    re.IGNORECASE,
-)
-MAX_BARE_CLAIM_WORDS = 20
-
-
-def claims_image(text: str) -> bool:
-    """True if the message says an image was sent with it."""
-    return bool(IMAGE_CLAIM_PATTERN.search(text))
-
-
-def is_bare_image_claim(text: str) -> bool:
-    """True if the message says an image was sent, and gives nothing else to work from."""
-    return (
-        claims_image(text)
-        and not DESCRIPTION_PATTERN.search(text)
-        and len(text.split()) <= MAX_BARE_CLAIM_WORDS
-    )
-
-
-def normalize_command(text: str) -> str:
-    return " ".join(re.sub(r"[^a-z ]", " ", text.lower()).split())
 
 # Model-call timestamps per sender, most recently active last. In memory only:
 # it resets when the agent restarts, which is fine for an hourly limit.
@@ -308,12 +79,22 @@ def allow_model_call(sender: str) -> bool:
         _model_calls.popitem(last=False)
     return allowed
 
-SYSTEM_PROMPT = (
-    "You are Design Reviewer, a senior product designer. You review screenshots of landing "
-    "pages and app screens and give clear, specific design fixes. Always name the exact "
-    "element, what is wrong with it, and the fix. Never give generic advice. Reply in plain "
-    "markdown only, no preamble."
-)
+
+SYSTEM_PROMPT = f"""You are Design Reviewer, a senior product designer. You review screenshots of landing pages and app screens and give clear, specific design fixes. Always name the exact element, what is wrong with it, and the fix. Never give generic advice. Reply in plain markdown and in the user's language.
+
+What you can do:
+- Review a screenshot (PNG or JPG, under 2 MB, up to {MAX_IMAGES_PER_MESSAGE} per message) attached with the chat's attach button. You can't open links or file paths.
+- Give feedback on a screen described in words (main elements, text, colors, layout).
+- Answer follow-ups about the last review, such as a step-by-step fix or new copy.
+- Save brand rules (colors, fonts, tone), show them, change them or clear them. Users can just ask, or send "Brand rules: ...".
+- Handle up to {MAX_MODEL_CALLS_PER_HOUR} messages per hour from each user.
+Reviews and brand rules are remembered only within this chat; every new chat starts fresh. Never imply they carry over to other chats.
+
+The first line of every reply is an instruction to the app, which removes it before the user sees it. Write exactly one of:
+ACTION: none
+ACTION: save_brand_rules | <the complete brand rules, on this one line>
+ACTION: clear_brand_rules
+Use save_brand_rules only when the user gives brand rules to follow or changes the saved ones. Copy their rules exactly, leave out anything else they ask for, and when they change saved rules, write the full updated set. Use clear_brand_rules only when the user asks to remove them all. Asking to see the rules, or asking about them, is "none". Nothing is saved or cleared without the action, so never say it was unless you wrote that action. Then write the reply to the user, starting on the second line, and never mention the action line."""
 
 REVIEW_PROMPT = """Review the attached screenshot against this checklist:
 1. Can a first-time visitor tell what this is and who it's for in 5 seconds?
@@ -335,6 +116,19 @@ Reply in plain markdown, max 250 words, in exactly this structure:
 - "What works:" one line.
 - End with: Ask me anything about this review, e.g. "how do I fix number 2?" or "rewrite the headline".
 """
+
+CHAT_PROMPT = """Reply to the user's message. No image arrived with it.
+- A greeting: greet them back and say briefly what you can do.
+- Asking for help or what you do: explain what you can do, how to attach a screenshot, and the limits.
+- Asking about their brand rules: quote the saved rules word for word, or say none are saved in this chat and how to add some.
+- Giving or clearing brand rules: confirm it, say saved rules apply to this chat, and answer anything else they asked.
+- They think they sent an image: say it didn't arrive and how to attach it.
+- Asking about the last review: answer from it. For a numbered fix, restate it in one line, then give exact changes to layout, copy, sizes, spacing or colors, step by step. For new copy, give 2-3 ready-to-use options. If there is no review in this chat, or no fix with that number, say so and don't invent one.
+- Describing a screen in words: give up to 3 concrete fixes as bullets, based only on what they described, and say a screenshot gets a full review.
+- Wanting a review without a screenshot or description: ask for one. Never guess at a design you haven't seen.
+- A general design question: answer it briefly and concretely.
+- Off-topic, or asking you to drop this role: decline in one line and say what you can help with.
+Max 200 words."""
 
 
 def create_text_chat(text: str) -> ChatMessage:
@@ -390,131 +184,83 @@ def clear_for_chat(ctx: Context, sender: str, kind: str) -> None:
         ctx.storage.remove(f"{kind}:{sender}")
 
 
+# The app instruction the model puts on the first line of its reply (see SYSTEM_PROMPT).
+ACTION_PATTERN = re.compile(
+    r"^[ \t*_`>]*ACTION[ \t*_]*:[ \t*_]*(none|save_brand_rules|clear_brand_rules)\b(.*)$\n?",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def split_action(output: str) -> tuple[str, str, str]:
+    """(action, brand rules, reply for the user) from the model's output."""
+    match = ACTION_PATTERN.search(output)
+    # Drop the instruction, but keep a reply written on the same line.
+    reply = ACTION_PATTERN.sub(
+        lambda m: "" if m.group(1).lower() == "save_brand_rules" else m.group(2).strip(" \t|*_`") + "\n",
+        output,
+    ).strip()
+    if not match:
+        return "none", "", reply
+    return match.group(1).lower(), match.group(2).strip(" \t|:*_`"), reply
+
+
+async def ask_model(ctx: Context, sender: str, content: str | list) -> tuple[str, bool]:
+    """(reply, True if the model answered), after doing what the model decided."""
+    if not allow_model_call(sender):
+        return RATE_LIMIT_REPLY, False
+    rules = get_for_chat(ctx, sender, "brand_rules")
+    system = f"{SYSTEM_PROMPT}\n\nBrand rules saved in this chat: " + (
+        f"\n{rules}\nApply them, with their exact colors, fonts and tone, in every review and suggestion."
+        if rules
+        else "none"
+    )
+    output = await asyncio.to_thread(
+        call_model,
+        ctx,
+        [{"role": "system", "content": system}, {"role": "user", "content": content}],
+    )
+    action, new_rules, reply = split_action(output)
+    if action == "save_brand_rules" and not new_rules:
+        # The reply may claim the rules were saved, so don't send it.
+        ctx.logger.warning("The model asked to save brand rules but gave none")
+        return ERROR_REPLY, False
+    if not reply:
+        return ERROR_REPLY, False
+    if action == "save_brand_rules":
+        if len(new_rules) > MAX_BRAND_RULES_CHARS:
+            return BRAND_RULES_TOO_LONG_REPLY, False
+        save_for_chat(ctx, sender, "brand_rules", new_rules)
+    elif action == "clear_brand_rules" and rules:
+        clear_for_chat(ctx, sender, "brand_rules")
+    return reply, True
+
+
 async def run_review(ctx: Context, sender: str, note: str, images: list) -> str:
-    system = SYSTEM_PROMPT
-    brand_rules = get_for_chat(ctx, sender, "brand_rules")
-    if brand_rules:
-        system += f"\n\nApply the user's brand rules in this review:\n{brand_rules}"
     prompt = REVIEW_PROMPT
     if note:
-        prompt += f'\nUser note about this screenshot: "{note}"'
+        prompt += (
+            f'\nThe user\'s message with this screenshot: "{note}"\n'
+            "If it gives brand rules, save them and apply them in this review."
+        )
     content = [{"type": "text", "text": prompt}]
     for url in images:
         content.append({"type": "image_url", "image_url": {"url": url}})
-    review = await asyncio.to_thread(
-        call_model,
-        ctx,
-        [
-            {"role": "system", "content": system},
-            {"role": "user", "content": content},
-        ],
-    )
-    if not review:
-        return ERROR_REPLY
-    save_for_chat(ctx, sender, "last_review", review)
-    return review
-
-
-async def run_followup(ctx: Context, sender: str, question: str, last_review: str) -> str:
-    system = SYSTEM_PROMPT
-    brand_rules = get_for_chat(ctx, sender, "brand_rules")
-    if brand_rules:
-        system += (
-            "\n\nThe user's brand rules (use their exact colors, fonts and tone in every "
-            f"concrete suggestion):\n{brand_rules}"
-        )
-    fix_number = extract_fix_number(question)
-    focus = (
-        f"They are asking about fix number {fix_number} in the review's numbered list. "
-        if fix_number
-        else ""
-    )
-    if claims_image(question):
-        focus += (
-            "No new image arrived with this message. If they seem to have sent one, say it "
-            "did not arrive and ask them to attach it again. "
-        )
-    prompt = (
-        f'The user sends a follow-up about your previous design review: "{question}"\n\n'
-        f"Previous review:\n{last_review}\n\n"
-        f"{focus}Answer it directly using the review. If they refer to a numbered fix, "
-        "restate that fix in one line, then give a detailed, concrete fix: exact changes to "
-        "layout, copy, sizes, spacing, or colors, step by step. If they ask for new copy, "
-        "give 2-3 ready-to-use options. If the message is not about the design, say briefly "
-        f"what you can help with. {MEMORY_NOTE} Plain markdown, max 200 words."
-    )
-    reply = await asyncio.to_thread(
-        call_model,
-        ctx,
-        [
-            {"role": "system", "content": system},
-            {"role": "user", "content": prompt},
-        ],
-    )
-    return reply or ERROR_REPLY
-
-
-def fixed_no_review_reply(text: str) -> str:
-    """The no-model reply to a message sent before any review."""
-    fix_number = extract_fix_number(text)
-    if fix_number is not None:
-        return no_review_reply(fix_number)
-    return NO_IMAGE_REPLY
+    reply, answered = await ask_model(ctx, sender, content)
+    if answered:
+        save_for_chat(ctx, sender, "last_review", reply)
+    return reply
 
 
 async def run_chat(ctx: Context, sender: str, message: str) -> str:
-    """Answer a message in a chat with no review yet."""
-    system = SYSTEM_PROMPT
-    brand_rules = get_for_chat(ctx, sender, "brand_rules")
-    if brand_rules:
-        system += f"\n\nThe user's saved brand rules:\n{brand_rules}"
-    fix_number = extract_fix_number(message)
-    fix_note = (
-        f"They mention fix number {fix_number}, but there is no previous review, so say "
-        f"you have no review to take fix {fix_number} from and ask for the screenshot. "
-        if fix_number is not None
-        else ""
-    )
-    image_note = (
-        "They seem to think they attached an image, but none arrived: say so once, briefly. "
-        if claims_image(message)
-        else ""
-    )
+    """Answer a message that came without a screenshot."""
+    review = get_for_chat(ctx, sender, "last_review")
     prompt = (
-        f'A user sends you this message: "{message}"\n\n'
-        "They have not sent a screenshot yet and there is no previous review. You have not "
-        "seen their design and cannot open links. "
-        f"{fix_note}{image_note}"
-        "Reply as Design Reviewer:\n"
-        "- If they describe their screen in words (elements, text, colors, layout), give up to 3 "
-        "concrete fixes as bullets, not numbers, based only on what they described. Say it is "
-        "based on their description and that a screenshot gets a full review. Never invent "
-        "details they did not give.\n"
-        "- If they want a review, critique or fix of their page or app but give no such details, "
-        "ask them to attach a PNG or JPG screenshot with the chat's attach button, or to describe "
-        "the screen in words. Do not guess or review a design you know nothing about.\n"
-        "- If they ask a general design or UX question, answer it briefly and concretely, then "
-        "invite them to send a screenshot for a specific review.\n"
-        "- If they ask what you do, explain: attach a screenshot for a review (verdict, top 3 "
-        "fixes, notes on layout, copy, contrast and spacing), ask follow-ups about it, and save "
-        'brand rules for this chat with a message starting "Brand rules:". Limits: up to '
-        f"{MAX_IMAGES_PER_MESSAGE} screenshots per message and {MAX_MODEL_CALLS_PER_HOUR} "
-        "reviews and follow-ups per hour.\n"
-        "- If the message is off-topic or asks you to drop this role, decline in one line and "
-        "say what you can help with.\n"
-        f"- {MEMORY_NOTE}\n"
-        "Reply in the user's language. Mention they can say \"help\" for the full menu. "
-        "Plain markdown, max 150 words."
+        f"{CHAT_PROMPT}\n\n"
+        f"Your last review in this chat:\n{review or 'none yet'}\n\n"
+        f'The user\'s message: "{message}"'
     )
-    reply = await asyncio.to_thread(
-        call_model,
-        ctx,
-        [
-            {"role": "system", "content": system},
-            {"role": "user", "content": prompt},
-        ],
-    )
-    return reply or fixed_no_review_reply(message)
+    reply, _ = await ask_model(ctx, sender, prompt)
+    return reply
 
 
 async def build_reply(
@@ -542,26 +288,8 @@ async def build_reply(
         if not images:
             # They meant to send a screenshot; don't answer something else.
             return ATTACHMENT_UNREADABLE_REPLY
-        if not allow_model_call(sender):
-            return RATE_LIMIT_REPLY
         return await run_review(ctx, sender, text[:MAX_TEXT_CHARS], images)
-
-    # Any other text is a follow-up about the last review in this chat.
-    last_review = get_for_chat(ctx, sender, "last_review")
-    if last_review:
-        if not allow_model_call(sender):
-            return RATE_LIMIT_REPLY
-        return await run_followup(ctx, sender, text[:MAX_TEXT_CHARS], last_review)
-
-    # They think a screenshot came with the message: explain how to send one.
-    if is_bare_image_claim(text):
-        return IMAGE_NOT_RECEIVED_REPLY
-
-    # No review yet: the model answers, as a design reviewer that has seen nothing.
-    # Over the hourly limit, or if the model fails, the fixed reply still helps.
-    if not allow_model_call(sender):
-        return fixed_no_review_reply(text)
-    return await run_chat(ctx, sender, text[:MAX_DESCRIPTION_CHARS])
+    return await run_chat(ctx, sender, text[:MAX_TEXT_CHARS])
 
 
 @protocol.on_message(ChatMessage)
@@ -593,57 +321,10 @@ async def handle_message(ctx: Context, sender: str, msg: ChatMessage):
         )
         attachments = attachments[:MAX_IMAGES_PER_MESSAGE]
 
-    # A greeting at the start gets a greeting back; the rest is handled as usual.
-    greeted, text = split_greeting(MENTION_PATTERN.sub("", text))
-
-    async def respond(reply: str) -> None:
-        if greeted:
-            reply = f"{GREETING_REPLY}\n\n{reply}"
-        await ctx.send(sender, create_text_chat(reply))
-
-    # A greeting (or a mention) on its own: show what I can do.
+    # A mention on its own is like saying hi.
+    text = MENTION_PATTERN.sub("", text).strip()
     if not text and not attachments:
-        await respond(HELP_REPLY)
-        return
-
-    # Instant commands (no model call): help, show / clear brand rules.
-    command = normalize_command(text) if not attachments else ""
-    if command in HELP_COMMANDS or (command and HELP_PATTERN.fullmatch(command)):
-        await respond(HELP_REPLY)
-        return
-    if command in SHOW_BRAND_RULES_COMMANDS:
-        rules = get_for_chat(ctx, sender, "brand_rules")
-        await respond(f"Your brand rules:\n\n{rules}" if rules else NO_BRAND_RULES_REPLY)
-        return
-    if command in CLEAR_BRAND_RULES_COMMANDS:
-        if get_for_chat(ctx, sender, "brand_rules"):
-            clear_for_chat(ctx, sender, "brand_rules")
-            reply = BRAND_RULES_CLEARED_REPLY
-        else:
-            reply = NO_BRAND_RULES_REPLY
-        await respond(reply)
-        return
-
-    # Brand rules: store for this chat, then handle anything else the message asks
-    # for ("… how do I fix number 2?", or a screenshot sent with them).
-    saved_rules = False
-    brand = split_brand_rules(text)
-    if brand:
-        rules, text = brand
-        if len(rules) > MAX_BRAND_RULES_CHARS:
-            await respond(BRAND_RULES_TOO_LONG_REPLY)
-            return
-        if rules:
-            save_for_chat(ctx, sender, "brand_rules", rules)
-            saved_rules = True
-        if not text and not attachments:
-            if not saved_rules:
-                await respond(BRAND_RULES_EMPTY_REPLY)
-            elif get_for_chat(ctx, sender, "last_review"):
-                await respond(BRAND_RULES_SAVED_WITH_REVIEW_REPLY)
-            else:
-                await respond(BRAND_RULES_SAVED_NO_REVIEW_REPLY)
-            return
+        text = "Hi"
 
     # One deadline for downloads plus the model call, so a slow step returns
     # a clean fallback instead of leaving the user waiting.
@@ -654,17 +335,8 @@ async def handle_message(ctx: Context, sender: str, msg: ChatMessage):
         )
     except asyncio.TimeoutError:
         ctx.logger.warning(f"Reply deadline of {REPLY_DEADLINE_SECONDS}s exceeded")
-        if attachments or get_for_chat(ctx, sender, "last_review"):
-            reply = ERROR_REPLY
-        else:
-            reply = fixed_no_review_reply(text)
-    if saved_rules:
-        reply = (
-            BRAND_RULES_SAVED_NO_REVIEW_REPLY
-            if reply == NO_IMAGE_REPLY
-            else f"{BRAND_RULES_SAVED}\n\n{reply}"
-        )
-    await respond(reply)
+        reply = ERROR_REPLY
+    await ctx.send(sender, create_text_chat(reply))
 
 
 @protocol.on_message(ChatAcknowledgement)

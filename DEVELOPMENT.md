@@ -6,7 +6,8 @@ Design Reviewer is a [Fetch.ai](https://fetch.ai) uAgent hosted on Agentverse. I
 
 - **Attachment downloads are pinned to `https://agentverse.ai/v1/storage`.** The download authenticates with a signed agent attestation that's valid for an hour, so the storage host is never taken from the sender-controlled resource URI. If storage doesn't have the file, the attachment's `https` link is passed to the model; the agent never fetches it.
 - **Nothing blocks the event loop.** Downloads and model calls run in worker threads, and every reply is capped by an 18-second deadline with a clean fallback message.
-- **Per-sender limits:** 10 model calls per hour, 2 screenshots per message, 1,000-character brand rules 500-character notes and 1,500-character screen descriptions. Tune them in [`agent/config.py`](agent/config.py).
+- **Per-sender limits:** 30 messages per hour (every message is a model call), 2 screenshots per message, 1,000-character brand rules and 1,500-character messages. Tune them in [`agent/config.py`](agent/config.py).
+- **No hardcoded conversation.** Every message is answered by ASI:One, including greetings, help and brand rules. The model starts each reply with a hidden `ACTION:` line that tells the app to save or clear brand rules. The only fixed replies are system notices: hourly limit, failure, unreadable attachment, brand rules too long.
 - **Every new chat starts fresh.** The last review and the brand rules are saved with their session ID (`ctx.session`) and ignored in any other session. Going back to a chat brings its own back. The 20 most recently saved chats are kept per sender (`MAX_SAVED_CHATS`).
 - **Session start and end frames** from ASI:One are acknowledged but not answered.
 - **Usage telemetry** (Merry Shipmas) sends only an HMAC of the sender, never the raw address. It runs on its own threads and never drops a ping, so counts stay accurate. It's disabled unless `MS_PROJECT_ID` and `MS_INGEST_KEY` are set.
