@@ -1,7 +1,7 @@
 """Run every test script with the agent's Python environment.
 
-From the repo root:  agent/.venv/Scripts/python tests/run_all.py   (Windows)
-                     agent/.venv/bin/python tests/run_all.py       (macOS/Linux)
+From the repo root:  fetch-agent/.venv/Scripts/python tests/run_all.py   (Windows)
+                     fetch-agent/.venv/bin/python tests/run_all.py       (macOS/Linux)
 """
 import pathlib
 import subprocess

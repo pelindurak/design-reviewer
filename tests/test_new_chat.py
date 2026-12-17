@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from unittest import mock
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "agent"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "fetch-agent"))
 
 from uagents_core.contrib.protocols.chat import (  # noqa: E402
     ChatMessage,

@@ -8,7 +8,7 @@ import threading
 import time
 from unittest import mock
 
-AGENT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent")
+AGENT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fetch-agent")
 sys.path.insert(0, AGENT_DIR)
 
 import fetch_users_ping  # noqa: E402

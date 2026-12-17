@@ -14,7 +14,7 @@ dist/
 *.egg
 
 # Private agent notes (limitations, status); not for the repo
-agent/NOTES.md
+fetch-agent/NOTES.md
 
 # dotenv environment variable files (any folder; .env.local, .env.prod, ...)
 .env

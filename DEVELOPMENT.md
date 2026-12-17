@@ -6,12 +6,12 @@ Design Reviewer is a [Fetch.ai](https://fetch.ai) uAgent hosted on Agentverse. I
 
 - **Attachment downloads are pinned to `https://agentverse.ai/v1/storage`.** The download authenticates with a signed agent attestation that's valid for an hour, so the storage host is never taken from the sender-controlled resource URI. If storage doesn't have the file, the attachment's `https` link is passed to the model; the agent never fetches it.
 - **Nothing blocks the event loop.** Downloads and model calls run in worker threads, and every reply is capped by an 18-second deadline with a clean fallback message.
-- **Per-sender limits:** 30 messages per hour (every message is a model call), 2 screenshots per message, 1,000-character brand rules and 1,500-character messages. Tune them in [`agent/config.py`](agent/config.py).
+- **Per-sender limits:** 30 messages per hour (every message is a model call), 2 screenshots per message, 1,000-character brand rules and 1,500-character messages. Tune them in [`fetch-agent/config.py`](fetch-agent/config.py).
 - **No hardcoded conversation.** Every message is answered by ASI:One, including greetings, help and brand rules. The model starts each reply with a hidden `ACTION:` line that tells the app to save or clear brand rules. The only fixed replies are system notices: hourly limit, failure, unreadable attachment, brand rules too long.
 - **Every new chat starts fresh.** The last review and the brand rules are saved with their session ID (`ctx.session`) and ignored in any other session. Going back to a chat brings its own back. The 20 most recently saved chats are kept per sender (`MAX_SAVED_CHATS`).
-- **Previews come from [Eye.Art](https://shelled.ai/mcp)** (Shelled AI), a public MCP server at `https://eye.art/api/eye-mcp` that needs no key. The model starts a preview with `ACTION: make_preview | <edit instructions>`, only when a stored screenshot exists in this chat (`last_screenshot`, saved with the latest review). The reply goes out first; the edit (`eye_art_edit_image`, then `eye_art_image_status` every 3 seconds) runs in a background task and is sent as a second message with a markdown image and link, because it takes about 30 seconds, past the reply deadline. Only screenshots downloaded from Agentverse storage are sent; https links never are. Limits: 5 per sender per hour, one at a time per sender, 3 at once overall, and 150 seconds per edit ([`agent/config.py`](agent/config.py)). Eye.Art rate-limits by network address, which all users share. The agent can't upload images to Agentverse storage without an API token, so the preview is linked rather than attached.
+- **Previews come from [Eye.Art](https://shelled.ai/mcp)** (Shelled AI), a public MCP server at `https://eye.art/api/eye-mcp` that needs no key. The model starts a preview with `ACTION: make_preview | <edit instructions>`, only when a stored screenshot exists in this chat (`last_screenshot`, saved with the latest review). The reply goes out first; the edit (`eye_art_edit_image`, then `eye_art_image_status` every 3 seconds) runs in a background task and is sent as a second message with a markdown image and link, because it takes about 30 seconds, past the reply deadline. Only screenshots downloaded from Agentverse storage are sent; https links never are. Limits: 5 per sender per hour, one at a time per sender, 3 at once overall, and 150 seconds per edit ([`fetch-agent/config.py`](fetch-agent/config.py)). Eye.Art rate-limits by network address, which all users share. The agent can't upload images to Agentverse storage without an API token, so the preview is linked rather than attached.
 - **Session start and end frames** from ASI:One are acknowledged but not answered.
-- **Usage telemetry** (Merry Shipmas) sends only an HMAC of the sender, never the raw address. Every message with text or an attachment is counted; blank messages and session frames are not. The code is the organizers' [`agent/fetch_users_ping.py`](agent/fetch_users_ping.py), kept unmodified. Pings run in the default worker threads, shared with downloads and model calls. Set `MS_TELEMETRY_DEBUG=1` to log each result; otherwise failures are silent. It's disabled unless `MS_PROJECT_ID` and `MS_INGEST_KEY` are set.
+- **Usage telemetry** (Merry Shipmas) sends only an HMAC of the sender, never the raw address. Every message with text or an attachment is counted; blank messages and session frames are not. The code is the organizers' [`fetch-agent/fetch_users_ping.py`](fetch-agent/fetch_users_ping.py), kept unmodified. Pings run in the default worker threads, shared with downloads and model calls. Set `MS_TELEMETRY_DEBUG=1` to log each result; otherwise failures are silent. It's disabled unless `MS_PROJECT_ID` and `MS_INGEST_KEY` are set.
 
 ## Run locally
 
@@ -31,9 +31,9 @@ Running locally starts the agent under a new local identity, not the hosted addr
 The tests use no network or API key: downloads, model calls and HTTP are all faked.
 
 ```bash
-# from the repo root, after `uv sync` in agent/
-agent/.venv/Scripts/python tests/run_all.py   # Windows
-agent/.venv/bin/python tests/run_all.py       # macOS / Linux
+# from the repo root, after `uv sync` in fetch-agent/
+fetch-agent/.venv/Scripts/python tests/run_all.py   # Windows
+fetch-agent/.venv/bin/python tests/run_all.py       # macOS / Linux
 ```
 
 ## Deploy to Agentverse
@@ -50,6 +50,6 @@ avctl hosting deploy --name "Design Reviewer"
 avctl hosting logs
 ```
 
-- `deploy` uploads the `.py` files and `.env`, and syncs the profile README (`agent/README.md`), description and starter prompts from `.avctl/config.toml`. **Keep real keys out of `.env`:** use hosted secrets.
+- `deploy` uploads the `.py` files and `.env`, and syncs the profile README (`fetch-agent/README.md`), description and starter prompts from `.avctl/config.toml`. **Keep real keys out of `.env`:** use hosted secrets.
 - Agentverse injects `ASI1_API_KEY` and `ASI1_BASE_URL`, so no model key is needed when hosted.
 - `.avctl/config.toml` points to this agent's address. To deploy your own copy, remove the `address` line so avctl creates a new agent.
