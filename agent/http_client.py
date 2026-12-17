@@ -59,25 +59,22 @@ def _describe(item: ResourceContent) -> str:
     return f"{origin}, metadata keys {sorted(resource.metadata or {})}"
 
 
-def fetch_image_data_url(identity: Identity, item: ResourceContent) -> str:
-    """Return an image URL for the model: a data URL, or the attachment's own link.
+class _DownloadError(AttachmentError):
+    """Agentverse storage did not return the file."""
 
-    ASI:One may send an attachment as a file in Agentverse storage or as an
-    https link. Links are handed to the model, never fetched here: the sender
-    controls them. Raises AttachmentError when neither works.
+
+def fetch_stored_image(identity: Identity, resource_id) -> str:
+    """Download an image from Agentverse storage as a data URL.
+
+    Raises AttachmentError if it can't be downloaded or isn't a usable image.
     """
     try:
         storage = ExternalStorage(identity=identity, storage_url=STORAGE_URL)
-        envelope = storage.download(item.resource_id)
+        envelope = storage.download(resource_id)
         contents = envelope["contents"]
         data = base64.b64decode(contents)
     except Exception as exc:
-        url = _web_url(item)
-        if url:
-            return url
-        raise AttachmentError(
-            f"{type(exc).__name__}: {str(exc)[:200]} ({_describe(item)})"
-        ) from exc
+        raise _DownloadError(f"{type(exc).__name__}: {str(exc)[:200]}") from exc
     mime_type = envelope.get("mime_type") or ""
     if not mime_type.startswith("image/"):
         stored_type, mime_type = mime_type, _image_type(data)
@@ -86,3 +83,19 @@ def fetch_image_data_url(identity: Identity, item: ResourceContent) -> str:
     if len(data) > MAX_IMAGE_BYTES:
         raise AttachmentError(f"too large ({len(data)} bytes)")
     return f"data:{mime_type};base64,{contents}"
+
+
+def fetch_image_data_url(identity: Identity, item: ResourceContent) -> str:
+    """Return an image URL for the model: a data URL, or the attachment's own link.
+
+    ASI:One may send an attachment as a file in Agentverse storage or as an
+    https link. Links are handed to the model, never fetched here: the sender
+    controls them. Raises AttachmentError when neither works.
+    """
+    try:
+        return fetch_stored_image(identity, item.resource_id)
+    except _DownloadError as exc:
+        url = _web_url(item)
+        if url:
+            return url
+        raise AttachmentError(f"{exc} ({_describe(item)})") from exc

@@ -89,13 +89,16 @@ def reply_to(item):
         return "review"
 
     with storage(404), mock.patch.object(protocols, "call_model", fake_model):
-        reply = asyncio.run(protocols.build_reply(ctx, "agent1attach", "", [item]))
+        reply, preview = asyncio.run(protocols.build_reply(ctx, "agent1attach", "", [item]))
+    assert preview is None
     return reply, calls, ctx.logger.warning.call_args_list
 
 
 reply, calls, _ = reply_to(attachment(LINK))
 assert reply == "review", reply
 assert calls[0][1]["content"][1] == {"type": "image_url", "image_url": {"url": LINK}}
+# A link is never fetched here, so there's nothing a preview could edit.
+assert "Screenshot available for a preview: no" in calls[0][1]["content"][0]["text"]
 
 reply, calls, warnings = reply_to(attachment("agent-storage://agentverse.ai/x"))
 assert reply == protocols.ATTACHMENT_UNREADABLE_REPLY and not calls
