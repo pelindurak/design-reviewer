@@ -72,3 +72,5 @@ $RECYCLE.BIN/
 
 ### Custom
 starter-main/
+.vercel
+.env*

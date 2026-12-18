@@ -98,4 +98,4 @@ EXPORT_API_KEY=local-key PUBLIC_BASE_URL=http://127.0.0.1:8080 .venv/Scripts/pyt
 1. Import the GitHub repo as a new Vercel project and set the Root Directory to `export-service`.
 2. Storage tab: create a **Blob** store with **Public** access and connect it to the project. This adds `BLOB_READ_WRITE_TOKEN`. Links are public but unguessable (a random suffix in every address).
 3. Settings, Environment Variables: add `EXPORT_API_KEY` (long random string; the agent sends it) and `CRON_SECRET` (another random string).
-4. Deploy. A daily cron job (`/api/cleanup`, 04:00 UTC) deletes Blob files older than 24 hours, and every export also cleans up, so a link can live a little past 24 hours when nothing else runs.
+4. Deploy: push to GitHub, or run `vercel deploy --prod --yes` from the **repo root** with the [Vercel CLI](https://vercel.com/docs/cli) (not from `export-service/`, because the Root Directory setting is applied to the upload). Check `/api/health` afterwards. A daily cron job (`/api/cleanup`, 04:00 UTC) deletes Blob files older than 24 hours, and every export also cleans up, so a link can live a little past 24 hours when nothing else runs.
