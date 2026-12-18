@@ -72,7 +72,7 @@ with mock.patch.object(protocols.client.chat.completions, "create", model), \
                     "how do I fix number 2?", "Brand rules:", "what's the weather?"]:
         reply, _, prompt = say(message, "ACTION: none\nIn my own words.")
         check(f"model answers {message!a}", reply == "In my own words." and message in prompt, (reply, prompt))
-    check("nothing saved without an action", store == {}, store)
+    check("nothing saved without an action (besides the chat log)", set(store) <= {f"chat_log:{k.split(':')[1]}" for k in store}, store)
     _, _, prompt = say("@agent1qvm8sr62, show my rules", "ACTION: none\nok")
     check("mention removed", "agent1qvm8sr62" not in prompt and "show my rules" in prompt, prompt)
     say("@design-reviewer", "ACTION: none\nHello!")

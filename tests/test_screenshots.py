@@ -123,11 +123,19 @@ with mock.patch.object(protocols, "call_model", fake_model), \
             sent.append(m.text())
 
     ctx.send = capture
+    with mock.patch.object(protocols, "EXPORT_SERVICE_URL", "https://export.example"), \
+         mock.patch.object(protocols, "EXPORT_API_KEY", "k"):
+        asyncio.run(protocols.handle_message(ctx, SENDER, ChatMessage(
+            timestamp=datetime.now(timezone.utc), msg_id=uuid.uuid4(),
+            content=[TextContent(type="text", text=""), shot()])))
+    check("over the limit: notice mentions the limit and export",
+          sent == [protocols.SCREENSHOT_LIMIT_REPLY] and "export" in sent[0], sent)
+    sent.clear()
     asyncio.run(protocols.handle_message(ctx, SENDER, ChatMessage(
         timestamp=datetime.now(timezone.utc), msg_id=uuid.uuid4(),
         content=[TextContent(type="text", text=""), shot()])))
-    check("over the limit: notice mentions the limit and export",
-          sent == [protocols.SCREENSHOT_LIMIT_REPLY] and "export" in sent[0], sent)
+    check("without an export service, the notice doesn't offer export",
+          sent == [protocols.SCREENSHOT_LIMIT_NO_EXPORT_REPLY] and "export" not in sent[0], sent)
     check("over the limit: no review, nothing dropped or added", len(prompts) == calls and kept() == full, kept())
     check("earlier screenshots still first", kept()[: len(before)] == before)
     # Re-sending one already kept still works, and text-only messages still work.

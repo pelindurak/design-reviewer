@@ -32,3 +32,14 @@ MAX_TRACKED_SENDERS = 1000  # bound on the in-memory rate-limit table
 MAX_PREVIEWS_PER_HOUR = 5  # per sender, one at a time
 MAX_CONCURRENT_PREVIEWS = 3  # across all senders; others wait their turn
 PREVIEW_DEADLINE_SECONDS = 150  # Eye.Art edits take ~30s, sometimes much longer
+
+# Export of a chat to a PDF and a zip, made by the export service (`export-service/`).
+# Both are hosted secrets (avctl hosting secret set ...); with either missing, the
+# agent doesn't offer exports.
+EXPORT_SERVICE_URL = os.environ.get("EXPORT_SERVICE_URL", "").strip()
+EXPORT_API_KEY = os.environ.get("EXPORT_API_KEY", "")
+MAX_EXPORTS_PER_HOUR = 5  # per sender, one at a time
+EXPORT_DEADLINE_SECONDS = 240  # model writes the list, screenshots upload, files are built
+EXPORT_MODEL_TIMEOUT_SECONDS = 90  # the action list is much longer than a review
+EXPORT_MAX_TOKENS = 3000
+MAX_LOG_ENTRIES = 30  # messages kept per chat, so an export can include what was agreed

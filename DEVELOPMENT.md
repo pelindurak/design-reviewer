@@ -57,7 +57,7 @@ avctl hosting logs
 
 ## Export service
 
-`export-service/` is a small Python service the agent calls to turn a chat into a PDF (for designers) and a zip (`action-list.md` plus `images/`, for coding agents). It only formats what the agent sends. It is not wired to the agent yet.
+`export-service/` is a small Python service the agent calls to turn a chat into a PDF (for designers) and a zip (`action-list.md` plus `images/`, for coding agents). It only formats what the agent sends.
 
 It runs on **Vercel** (one WSGI app, `export-service/app.py`, files in Vercel Blob) or locally (`local_server.py`, files on disk). Both call the same code in `service.py`. Vercel limits one request to 4.5 MB, so the agent **uploads each screenshot on its own** and then sends a small JSON request. ReportLab (PDF, with the Vera font it ships, so Turkish and other Latin text works), Pillow and markdown-it-py build the files.
 
@@ -90,6 +90,8 @@ EXPORT_API_KEY=local-key PUBLIC_BASE_URL=http://127.0.0.1:8080 .venv/Scripts/pyt
 - Eye.Art previews (https, host `eye.art` only, no redirects) are copied into the files at export time. A preview that can't be copied stays a link and adds a warning.
 - Response: `{"pdf_url", "zip_url", "expires_at", "warnings": []}`. The uploaded screenshots are deleted after the export. Errors are `{"error": "..."}` with 400 (invalid), 401 (key), 413 (too big), 429 (limit: 10 per `client_id` and 120 overall per hour, counted per server instance), 503 (busy or storage full).
 - Logs hold only status and counts, never tokens, text or images.
+
+**How the agent uses it** ([`fetch-agent/export_client.py`](fetch-agent/export_client.py), `run_export` in [`fetch-agent/protocols.py`](fetch-agent/protocols.py)). The model starts an export with `ACTION: export | <title>`, only when `EXPORT_SERVICE_URL` and `EXPORT_API_KEY` are set, the chat has something to export, and the user has been told their data is stored at private links for about 24 hours. The reply goes out first. Then, in the same handler (as with previews), a second model call writes the action list from the saved reviews, preview links and a short log of the chat (`chat_log`, last 30 messages), the screenshots are downloaded from Agentverse storage and uploaded one by one (4 at a time), and the service's PDF and zip links are sent as a second message. Image placements for screenshots or previews that don't exist are removed from the list; a screenshot that fails to upload is left out and the user is told. Limits: 5 exports per sender per hour, one at a time, 240 seconds each. Set the secrets with `avctl hosting secret set EXPORT_SERVICE_URL` and `avctl hosting secret set EXPORT_API_KEY`. With either missing, the agent says export isn't available and the chat-limit notice doesn't mention it.
 
 **Deploy on Vercel** (Root Directory `export-service`):
 
