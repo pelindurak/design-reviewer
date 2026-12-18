@@ -18,7 +18,7 @@ Design Reviewer is a [Fetch.ai](https://fetch.ai) uAgent hosted on Agentverse. I
 Requires [uv](https://docs.astral.sh/uv/) and an [ASI:One API key](https://asi1.ai). The project needs Python 3.10–3.12, and uv installs it if needed.
 
 ```bash
-cd agent
+cd fetch-agent
 uv sync
 cp .env.example .env        # then fill in ASI_ONE_API_KEY
 uv run --env-file .env python agent.py
@@ -42,7 +42,7 @@ Uses [avctl](https://github.com/fetchai/avctl).
 
 ```bash
 avctl auth login
-cd agent
+cd fetch-agent
 # Optional: Merry Shipmas usage ping (prompts for the value)
 avctl hosting secret set MS_PROJECT_ID
 avctl hosting secret set MS_INGEST_KEY
