@@ -66,8 +66,6 @@ async def _say(ctx, message, attachments):
     await protocols.handle_message(ctx, SENDER, ChatMessage(
         timestamp=datetime.now(timezone.utc), msg_id=uuid.uuid4(),
         content=[TextContent(type="text", text=message), *attachments]))
-    # The preview runs after the reply; wait for it like the agent's event loop would.
-    await asyncio.gather(*protocols._preview_tasks)
 
 
 def say(message, output="ACTION: none\nok", *attachments, session=CHAT):
@@ -137,12 +135,14 @@ with mock.patch.object(protocols, "call_model", fake_model), \
         with mock.patch.object(protocols, "make_preview", slow_preview):
             first, second = Ctx(), Ctx()
             model_output[0] = "ACTION: make_preview | Button teal\nMaking it."
-            await protocols.handle_message(first, SENDER, ChatMessage(
-                timestamp=datetime.now(timezone.utc), msg_id=uuid.uuid4(), content=[TextContent(type="text", text="yes")]))
+            running = asyncio.create_task(protocols.handle_message(first, SENDER, ChatMessage(
+                timestamp=datetime.now(timezone.utc), msg_id=uuid.uuid4(), content=[TextContent(type="text", text="yes")])))
+            while SENDER not in protocols._previews_in_flight:
+                await asyncio.sleep(0)
             await protocols.handle_message(second, SENDER, ChatMessage(
                 timestamp=datetime.now(timezone.utc), msg_id=uuid.uuid4(), content=[TextContent(type="text", text="again")]))
             release.set()
-            await asyncio.gather(*protocols._preview_tasks)
+            await running
         return second.sent
 
     protocols._preview_calls.clear()

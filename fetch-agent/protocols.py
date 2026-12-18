@@ -89,10 +89,8 @@ MENTION_PATTERN = re.compile(r"^(?:\s*@(?:agent1[a-z0-9]+|design[-_]?reviewer)\b
 # it resets when the agent restarts, which is fine for an hourly limit.
 _model_calls: "OrderedDict[str, deque[float]]" = OrderedDict()
 _preview_calls: "OrderedDict[str, deque[float]]" = OrderedDict()
-# Senders with a preview being made, and the running preview tasks (kept so
-# they aren't garbage collected before they finish).
+# Senders with a preview being made.
 _previews_in_flight: set[str] = set()
-_preview_tasks: set[asyncio.Task] = set()
 _preview_slots = asyncio.Semaphore(MAX_CONCURRENT_PREVIEWS)
 
 
@@ -385,14 +383,12 @@ async def make_preview(ctx: Context, sender: str, screenshot_id: str, instructio
     await ctx.send(sender, create_text_chat(reply))
 
 
-def start_preview(ctx: Context, sender: str, instructions: str) -> None:
+async def run_preview(ctx: Context, sender: str, instructions: str) -> None:
     screenshot_id = get_for_chat(ctx, sender, "last_screenshot")
     if not screenshot_id:  # e.g. the review that offered it timed out
         return
     _previews_in_flight.add(sender)
-    task = asyncio.create_task(make_preview(ctx, sender, screenshot_id, instructions))
-    _preview_tasks.add(task)
-    task.add_done_callback(_preview_tasks.discard)
+    await make_preview(ctx, sender, screenshot_id, instructions)
 
 
 @protocol.on_message(ChatMessage)
@@ -441,8 +437,10 @@ async def handle_message(ctx: Context, sender: str, msg: ChatMessage):
         reply, preview = ERROR_REPLY, None
     await ctx.send(sender, create_text_chat(reply))
     # The preview takes longer than the reply deadline: it follows as its own message.
+    # Awaited here, not run as a background task: a hosted agent stops a handler's
+    # background work as soon as the handler returns, so the preview never arrived.
     if preview:
-        start_preview(ctx, sender, preview)
+        await run_preview(ctx, sender, preview)
 
 
 @protocol.on_message(ChatAcknowledgement)
