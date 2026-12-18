@@ -32,6 +32,8 @@ def call(method, path, data=None, content_type="application/json", key=KEY):
             return response.status, response.read()
     except urllib.error.HTTPError as err:
         return err.code, err.read()
+    except urllib.error.URLError as err:
+        sys.exit(f"Could not reach {URL} ({err.reason}). Check EXPORT_URL: it must be the real https address, with no < >.")
 
 
 def step(name, ok, detail=""):
