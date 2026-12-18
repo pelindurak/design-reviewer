@@ -24,6 +24,7 @@ from config import (
     MAX_MODEL_CALLS_PER_HOUR,
     MAX_PREVIEWS_PER_HOUR,
     MAX_SAVED_CHATS,
+    MAX_SAVED_SCREENSHOTS,
     MAX_TEXT_CHARS,
     MAX_TOKENS,
     MAX_TRACKED_SENDERS,
@@ -61,6 +62,11 @@ BRAND_RULES_TOO_LONG_REPLY = (
 ATTACHMENT_UNREADABLE_REPLY = (
     "I couldn't open that attachment. Please send a PNG or JPG screenshot under 2 MB."
 )
+SCREENSHOT_LIMIT_REPLY = (
+    f"This chat has reached its limit of {MAX_SAVED_SCREENSHOTS} screenshots, so I can't "
+    "take new ones here. Nothing you sent earlier was removed. You can export this "
+    "conversation with all its screenshots, or start a new chat to review more."
+)
 PREVIEW_NO_SCREENSHOT_REPLY = (
     "There's no screenshot in this chat I can make a preview from. Attach a PNG or JPG "
     "screenshot, and ask for a preview after the review."
@@ -79,6 +85,7 @@ PREVIEW_READY_TEXT = (
 # Replies that aren't the model's words, so never saved as a review.
 SYSTEM_NOTICES = (
     ERROR_REPLY, RATE_LIMIT_REPLY, BRAND_RULES_TOO_LONG_REPLY, ATTACHMENT_UNREADABLE_REPLY,
+    SCREENSHOT_LIMIT_REPLY,
     PREVIEW_NO_SCREENSHOT_REPLY, PREVIEW_BUSY_REPLY, PREVIEW_LIMIT_REPLY,
 )
 
@@ -123,7 +130,7 @@ What you can do:
 - Save brand rules (colors, fonts, tone), show them, change them or clear them. Users can just ask, or send "Brand rules: ...".
 - Make a preview: a copy of the user's last screenshot in this chat with fixes applied, edited by Eye.Art, an AI image service from Shelled AI. It arrives as a separate message, usually within a minute, up to {MAX_PREVIEWS_PER_HOUR} per hour. It needs a screenshot attached in this chat; a screen described in words can't be previewed. Make one only when the user asks for it or accepts your offer, after they've been told their screenshot will be sent to Eye.Art, which may keep it for up to 30 days.
 - Handle up to {MAX_MODEL_CALLS_PER_HOUR} messages per hour from each user.
-Reviews, screenshots and brand rules are remembered only within this chat; every new chat starts fresh. Never imply they carry over to other chats.
+Every screenshot sent in this chat is kept and numbered 1, 2, 3 and so on, in the order sent, so the user can say 'screenshot 2'. Reviews, screenshots and brand rules are remembered only within this chat; every new chat starts fresh. Never imply they carry over to other chats.
 
 The first line of every reply is an instruction to the app, which removes it before the user sees it. Write exactly one of:
 ACTION: none
@@ -163,6 +170,7 @@ CHAT_PROMPT = """Reply to the user's message. No image arrived with it.
 - Giving or clearing brand rules: confirm it, say saved rules apply to this chat, and answer anything else they asked.
 - They think they sent an image: say it didn't arrive and how to attach it.
 - Asking for a preview, or accepting your preview offer: if a screenshot is available for a preview, make one. If it isn't, say why (no screenshot in this chat, or it couldn't be stored) and that they can attach one. If they ask for a preview but haven't been told it is made by Eye.Art, which may keep the screenshot for up to 30 days, tell them and ask them to confirm.
+- Referring to a screenshot by number: you can't see the image again, only your last review and the numbering given below. If your last review or one of the earlier reviews below covers that screenshot, answer from it. Otherwise say you have no review of it and ask them to attach it again. Never describe a screenshot you haven't seen.
 - Asking about the last review: answer from it. For a numbered fix, restate it in one line, then give exact changes to layout, copy, sizes, spacing or colors, step by step. For new copy, give 2-3 ready-to-use options. If there is no review in this chat, or no fix with that number, say so and don't invent one.
 - Describing a screen in words: give up to 3 concrete fixes as bullets, based only on what they described, and say a screenshot gets a full review.
 - Wanting a review without a screenshot or description: ask for one. Never guess at a design you haven't seen.
@@ -199,7 +207,7 @@ def _saved_chats(ctx: Context, sender: str, kind: str) -> dict:
     return dict(saved) if isinstance(saved, dict) else {}
 
 
-def save_for_chat(ctx: Context, sender: str, kind: str, value: str) -> None:
+def save_for_chat(ctx: Context, sender: str, kind: str, value) -> None:
     """Save this chat's "last_review" or "brand_rules". Other chats keep their own."""
     chats = _saved_chats(ctx, sender, kind)
     chats.pop(str(ctx.session), None)  # re-added last, as the most recent
@@ -209,7 +217,7 @@ def save_for_chat(ctx: Context, sender: str, kind: str, value: str) -> None:
     ctx.storage.set(f"{kind}:{sender}", chats)
 
 
-def get_for_chat(ctx: Context, sender: str, kind: str) -> str | None:
+def get_for_chat(ctx: Context, sender: str, kind: str):
     """What was saved in this chat. Every new chat starts fresh, with nothing saved."""
     return _saved_chats(ctx, sender, kind).get(str(ctx.session))
 
@@ -223,6 +231,92 @@ def clear_for_chat(ctx: Context, sender: str, kind: str) -> None:
         ctx.storage.set(f"{kind}:{sender}", chats)
     else:
         ctx.storage.remove(f"{kind}:{sender}")
+
+
+def chat_screenshots(ctx: Context, sender: str) -> list[str]:
+    """Ids of every screenshot kept in this chat, oldest first. Screenshot N is item N."""
+    saved = get_for_chat(ctx, sender, "screenshots")
+    return list(saved) if isinstance(saved, list) else []
+
+
+def add_screenshots(ctx: Context, sender: str, ids: list[str]) -> None:
+    """Keep new screenshots at the end of this chat's list. Numbers never shift:
+    nothing is dropped (callers refuse new ones once the list is full)."""
+    kept = chat_screenshots(ctx, sender)
+    kept += [i for i in ids if i not in kept]
+    save_for_chat(ctx, sender, "screenshots", kept)
+
+
+def over_screenshot_limit(ctx: Context, sender: str, stored: list[str | None]) -> bool:
+    """True if these images would not all fit in this chat's list."""
+    kept = chat_screenshots(ctx, sender)
+    new = {i for i in stored if i and i not in kept}
+    return len(kept) + len(new) > MAX_SAVED_SCREENSHOTS
+
+
+def screenshot_numbers(ctx: Context, sender: str, stored: list[str | None]) -> list[int | None]:
+    """The number each image of a new message gets: None if it can't be kept."""
+    kept = chat_screenshots(ctx, sender)
+    numbers, next_number = [], len(kept) + 1
+    for shot_id in stored:
+        if shot_id is None:
+            numbers.append(None)
+        elif shot_id in kept:
+            numbers.append(kept.index(shot_id) + 1)
+        else:
+            numbers.append(next_number)
+            next_number += 1
+    return numbers
+
+
+MAX_EARLIER_REVIEWS_CHARS = 6000  # earlier reviews put in a follow-up's prompt
+
+
+def earlier_reviews(ctx: Context, sender: str, last_review: str | None) -> str:
+    """Reviews of the chat's other screenshots, newest first, labeled by number."""
+    saved = get_for_chat(ctx, sender, "reviews")
+    if not isinstance(saved, dict):
+        return ""
+    groups: dict[str, list[int]] = {}
+    for number, text in saved.items():
+        if text != last_review:
+            groups.setdefault(text, []).append(int(number))
+    parts, used = [], 0
+    for text, numbers in sorted(groups.items(), key=lambda g: -max(g[1])):
+        label = f"Review of {'screenshot' if len(numbers) == 1 else 'screenshots'} {', '.join(map(str, sorted(numbers)))}"
+        if used + len(text) > MAX_EARLIER_REVIEWS_CHARS:
+            break
+        parts.append(f"{label}:\n{text}")
+        used += len(text)
+    return "\n\n".join(parts)
+
+
+def save_review(ctx: Context, sender: str, numbers: list[int], review: str) -> None:
+    """Keep this review under the number of each screenshot it covered."""
+    saved = get_for_chat(ctx, sender, "reviews")
+    saved = dict(saved) if isinstance(saved, dict) else {}
+    for number in numbers:
+        saved[str(number)] = review
+    save_for_chat(ctx, sender, "reviews", saved)
+
+
+def save_preview(ctx: Context, sender: str, screenshot_id: str, url: str) -> None:
+    """Keep a preview's link and the screenshot number it was made from, for the export."""
+    shots = chat_screenshots(ctx, sender)
+    number = shots.index(screenshot_id) + 1 if screenshot_id in shots else None
+    previews = get_for_chat(ctx, sender, "previews")
+    previews = list(previews) if isinstance(previews, list) else []
+    previews.append({"url": url, "screenshot": number})
+    save_for_chat(ctx, sender, "previews", previews[-MAX_SAVED_SCREENSHOTS:])
+
+
+def screenshots_status(count: int, latest: list[int] | None = None) -> str:
+    if not count:
+        return "Screenshots kept in this chat: none"
+    line = f"Screenshots kept in this chat: {count}, numbered 1 to {count} in the order they were sent"
+    if latest:
+        line += f". Your last review covered {'screenshot' if len(latest) == 1 else 'screenshots'} {', '.join(map(str, latest))}"
+    return line
 
 
 # The app instruction the model puts on the first line of its reply (see SYSTEM_PROMPT).
@@ -293,11 +387,25 @@ async def ask_model(
 
 
 async def run_review(
-    ctx: Context, sender: str, note: str, images: list, screenshot_id: str | None
+    ctx: Context,
+    sender: str,
+    note: str,
+    images: list,
+    screenshot_id: str | None,
+    stored: list[str | None] | None = None,
 ) -> tuple[str, str | None]:
-    """Review the screenshots; screenshot_id is the stored one a preview can edit."""
+    """Review the screenshots; screenshot_id is the stored one a preview can edit and
+    stored has each image's storage id (None if it can't be kept)."""
+    stored = stored if stored is not None else [None] * len(images)
+    numbers = screenshot_numbers(ctx, sender, stored)
     prompt = REVIEW_PROMPT + (REVIEW_ENDING_WITH_PREVIEW if screenshot_id else REVIEW_ENDING)
     prompt += f"\n{preview_status(screenshot_id)}\n"
+    labels = [f"image {i} is screenshot {n}" for i, n in enumerate(numbers, 1) if n]
+    if labels:
+        prompt += (
+            f"The images are numbered in this chat: {'; '.join(labels)}. "
+            "When you review more than one, say which screenshot each point is about.\n"
+        )
     if note:
         prompt += (
             f'\nThe user\'s message with this screenshot: "{note}"\n'
@@ -309,6 +417,17 @@ async def run_review(
     reply, answered, preview = await ask_model(ctx, sender, content, screenshot_id)
     if answered and reply not in SYSTEM_NOTICES:
         save_for_chat(ctx, sender, "last_review", reply)
+        keep = [i for i in stored if i]
+        if keep:
+            add_screenshots(ctx, sender, keep)
+        # Numbers the last review covers, so follow-ups can say which it is about.
+        kept = chat_screenshots(ctx, sender)
+        covered = [kept.index(i) + 1 for i in keep if i in kept]
+        if covered:
+            save_review(ctx, sender, covered, reply)
+            save_for_chat(ctx, sender, "last_review_shots", covered)
+        else:
+            clear_for_chat(ctx, sender, "last_review_shots")
         # The screenshot a preview edits always belongs to the latest review.
         if screenshot_id:
             save_for_chat(ctx, sender, "last_screenshot", screenshot_id)
@@ -321,10 +440,15 @@ async def run_chat(ctx: Context, sender: str, message: str) -> tuple[str, str | 
     """Answer a message that came without a screenshot."""
     review = get_for_chat(ctx, sender, "last_review")
     screenshot_id = get_for_chat(ctx, sender, "last_screenshot")
+    count = len(chat_screenshots(ctx, sender))
+    covered = get_for_chat(ctx, sender, "last_review_shots")
+    earlier = earlier_reviews(ctx, sender, review)
     prompt = (
         f"{CHAT_PROMPT}\n\n"
         f"Your last review in this chat:\n{review or 'none yet'}\n"
-        f"{preview_status(screenshot_id)}\n\n"
+        f"{earlier or ''}{chr(10) * 2 if earlier else ''}"
+        f"{preview_status(screenshot_id)}\n"
+        f"{screenshots_status(count, covered if isinstance(covered, list) else None)}\n\n"
         f'The user\'s message: "{message}"'
     )
     reply, _, preview = await ask_model(ctx, sender, prompt, screenshot_id)
@@ -346,10 +470,12 @@ async def build_reply(
             return_exceptions=True,
         )
         images = []
+        stored: list[str | None] = []  # storage id of each image; None for a web link
         screenshot_id = None  # first one stored in Agentverse: a preview can edit it
         for item, data_url in zip(attachments, results):
             if data_url and not isinstance(data_url, BaseException):
                 images.append(data_url)
+                stored.append(str(item.resource_id) if data_url.startswith("data:") else None)
                 if screenshot_id is None and data_url.startswith("data:"):
                     screenshot_id = str(item.resource_id)
             else:
@@ -359,7 +485,9 @@ async def build_reply(
         if not images:
             # They meant to send a screenshot; don't answer something else.
             return ATTACHMENT_UNREADABLE_REPLY, None
-        return await run_review(ctx, sender, text[:MAX_TEXT_CHARS], images, screenshot_id)
+        if over_screenshot_limit(ctx, sender, stored):
+            return SCREENSHOT_LIMIT_REPLY, None
+        return await run_review(ctx, sender, text[:MAX_TEXT_CHARS], images, screenshot_id, stored)
     return await run_chat(ctx, sender, text[:MAX_TEXT_CHARS])
 
 
@@ -375,6 +503,7 @@ async def make_preview(ctx: Context, sender: str, screenshot_id: str, instructio
     try:
         # Waiting for a free slot counts too, so a preview never hangs forever.
         url = await asyncio.wait_for(edit(), timeout=PREVIEW_DEADLINE_SECONDS + 30)
+        save_preview(ctx, sender, screenshot_id, url)
         reply = f"![Preview with the fixes applied]({url})\n\n{PREVIEW_READY_TEXT}\n\n[Open the preview]({url})"
     except Exception as exc:
         ctx.logger.warning(f"Preview failed: {type(exc).__name__}: {str(exc)[:200]}")

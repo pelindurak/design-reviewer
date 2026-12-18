@@ -107,4 +107,6 @@ with mock.patch.object(protocols, "call_model", fake_model), \
     # Values saved by earlier versions are plain strings with no chat.
     store[f"last_review:{SENDER}"] = REVIEW
     store[f"brand_rules:{SENDER}"] = "use teal"
+    for kind in ("reviews", "screenshots", "last_review_shots", "last_screenshot", "previews"):
+        store.pop(f"{kind}:{SENDER}", None)  # these didn't exist in older versions
     check("data saved by an older version is ignored", sees(first) == set(), store)

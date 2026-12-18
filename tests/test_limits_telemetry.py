@@ -98,7 +98,9 @@ with mock.patch.object(protocols, "fetch_image_data_url", fake_fetch), \
     # --- rate limit: 30 model calls per hour per sender ---
     protocols._model_calls.clear()
     ctx = Ctx()
-    for _ in range(30):
+    for i in range(30):
+        # A chat keeps 20 screenshots, so spread the 30 reviews over two chats.
+        ctx.session = uuid.UUID(int=1 + i // 15)
         run(ctx, msg(attachment()))
     check("30 reviews allowed", ctx.sent == ["Verdict: ok."] * 30, ctx.sent)
     run(ctx, msg(attachment()))

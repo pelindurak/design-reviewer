@@ -21,6 +21,8 @@ MAX_IMAGES_PER_MESSAGE = 2
 MAX_BRAND_RULES_CHARS = 1000
 # Chats per sender whose brand rules and last review are kept; the oldest go first.
 MAX_SAVED_CHATS = 20
+# Screenshots kept per chat (numbered 1, 2, ...). Past this the chat refuses new ones.
+MAX_SAVED_SCREENSHOTS = 20
 MAX_TEXT_CHARS = 1500  # user message passed to the model; may describe a screen in words
 MAX_TRACKED_SENDERS = 1000  # bound on the in-memory rate-limit table
 
