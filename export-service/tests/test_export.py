@@ -323,4 +323,74 @@ with tempfile.TemporaryDirectory() as tmp:
     check("wsgi: cleanup accepts the cron secret", wsgi_call("GET", "/api/cleanup", key="cron-secret")[0] == 200)
     check("wsgi: oversize body", wsgi_call("POST", "/api/export", b"x" * (config.MAX_JSON_BYTES + 1))[0] == 413)
 
+# Eye.Art links redirect once to a file in its storage: that hop is followed, nothing else.
+import email.message  # noqa: E402
+import urllib.error  # noqa: E402
+from unittest import mock  # noqa: E402
+
+GOOD = "https://qhdrjuecyxtdurchjxmq.supabase.co/storage/v1/object/public/generated-images/2026-12-15/a.png"
+
+
+def redirect_to(target, code=308):
+    headers = email.message.Message()
+    headers["Location"] = target
+    return urllib.error.HTTPError("https://eye.art/api/images/a", code, "Redirect", headers, None)
+
+
+def follow(target, code=308):
+    calls = []
+
+    def download(url):
+        calls.append(url)
+        if len(calls) == 1:
+            raise redirect_to(target, code)
+        return b"image-bytes"
+
+    with mock.patch.object(exporter, "_download", download):
+        try:
+            return exporter.fetch_preview("https://eye.art/api/images/a"), calls
+        except ValueError as exc:
+            return str(exc), calls
+
+
+data, calls = follow(GOOD)
+check("preview: one redirect to its storage is followed", data == b"image-bytes" and calls[1] == GOOD, (data, calls))
+for name, target in [
+    ("another host", "https://evil.example/storage/v1/object/public/a.png"),
+    ("plain http", GOOD.replace("https", "http")),
+    ("a private path in the storage host", "https://qhdrjuecyxtdurchjxmq.supabase.co/rest/v1/secrets"),
+    ("a port", GOOD.replace(".co/", ".co:8443/")),
+    ("a login in the link", GOOD.replace("https://", "https://user:pw@")),
+    ("a lookalike host", GOOD.replace("qhdrjuecyxtdurchjxmq.supabase.co", "qhdrjuecyxtdurchjxmq.supabase.co.evil.example")),
+]:
+    data, calls = follow(target)
+    check(f"preview: redirect to {name} is refused", "not allowed" in str(data) and len(calls) == 1, (data, calls))
+
+calls = []
+
+
+def chain(url):
+    calls.append(url)
+    raise redirect_to(GOOD)
+
+
+with mock.patch.object(exporter, "_download", chain):
+    try:
+        exporter.fetch_preview("https://eye.art/api/images/a")
+    except urllib.error.HTTPError:
+        pass
+check("preview: a second redirect is not followed", len(calls) == 2, calls)
+
+
+def not_found(url):
+    raise urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), None)
+
+
+with mock.patch.object(exporter, "_download", not_found):
+    try:
+        exporter.fetch_preview("https://eye.art/api/images/a")
+        check("preview: other errors still raise", False)
+    except urllib.error.HTTPError:
+        check("preview: other errors still raise", True)
+
 print("\nAll export service checks passed.")

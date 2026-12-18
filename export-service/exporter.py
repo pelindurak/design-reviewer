@@ -14,6 +14,8 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from urllib.parse import urljoin, urlsplit
+
 from PIL import Image, UnidentifiedImageError
 
 import config
@@ -160,8 +162,8 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def fetch_preview(url: str) -> bytes:
-    """Download one preview image. Raises on any problem."""
+def _download(url: str) -> bytes:
+    """One request, no redirects followed. Raises on any problem."""
     request = urllib.request.Request(url, headers={"User-Agent": "design-reviewer-export"})
     opener = urllib.request.build_opener(_NoRedirects)
     with opener.open(request, timeout=config.PREVIEW_TIMEOUT_SECONDS) as response:
@@ -169,6 +171,38 @@ def fetch_preview(url: str) -> bytes:
     if len(data) > config.MAX_PREVIEW_BYTES:
         raise ValueError("preview too large")
     return data
+
+
+def _redirect_ok(url: str) -> bool:
+    """Where a preview link may lead: a public file in the preview storage, over https."""
+    try:
+        parts = urlsplit(url)
+        return (
+            parts.scheme == "https"
+            and (parts.hostname or "").lower() in config.PREVIEW_REDIRECT_HOSTS
+            and parts.port is None
+            and not parts.username
+            and parts.path.startswith(config.PREVIEW_REDIRECT_PATH)
+        )
+    except ValueError:
+        return False
+
+
+def fetch_preview(url: str) -> bytes:
+    """Download one preview image. Raises on any problem.
+
+    Eye.Art links redirect once to a file in its storage; that single hop is followed if
+    it stays on the allowed storage hosts (see config). Any other redirect is refused.
+    """
+    try:
+        return _download(url)
+    except urllib.error.HTTPError as error:
+        if error.code not in (301, 302, 303, 307, 308):
+            raise
+        target = urljoin(url, error.headers.get("Location", ""))
+        if not _redirect_ok(target):
+            raise ValueError("preview redirects somewhere that is not allowed") from error
+        return _download(target)
 
 
 def load_previews(export: Export, fetch=fetch_preview) -> dict[int, Picture]:

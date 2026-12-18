@@ -23,6 +23,14 @@ MAX_LABEL_CHARS = 60
 PREVIEW_HOSTS = tuple(
     h.strip().lower() for h in os.environ.get("EXPORT_PREVIEW_HOSTS", "eye.art").split(",") if h.strip()
 )
+# eye.art/api/images/<id> answers with a redirect to the file in its public storage. That
+# one hop is followed, but only to these hosts and only to public files in them.
+PREVIEW_REDIRECT_HOSTS = tuple(
+    h.strip().lower()
+    for h in os.environ.get("EXPORT_PREVIEW_REDIRECT_HOSTS", "qhdrjuecyxtdurchjxmq.supabase.co").split(",")
+    if h.strip()
+)
+PREVIEW_REDIRECT_PATH = "/storage/v1/object/public/"
 MAX_PREVIEW_BYTES = 8_000_000
 PREVIEW_TIMEOUT_SECONDS = 10
 
