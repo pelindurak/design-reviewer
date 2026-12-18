@@ -99,6 +99,13 @@ with mock.patch.object(protocols, "call_model", fake_model), \
     with mock.patch.object(protocols, "EXPORT_SERVICE_URL", ENV["EXPORT_SERVICE_URL"]), \
          mock.patch.object(protocols, "EXPORT_API_KEY", ENV["EXPORT_API_KEY"]):
 
+        # The prompts tell the model an export is not a preview, and the review mentions it.
+        sent, prompt = say("hi")
+        check("model told an export is never a preview request",
+              "never a preview request" in prompt and "NOT a preview" in prompt, prompt[:100])
+        sent, prompt = say("", "ACTION: none\nreview", shot())
+        check("review prompt mentions the export", "ask me to export this chat" in prompt, prompt)
+        store.clear()
         sent, prompt = say("hi")
         check("model told there's nothing to export yet", "available, nothing to export yet" in prompt, prompt)
         sent, _ = say("export it", "ACTION: export | Landing\nOn it.")
