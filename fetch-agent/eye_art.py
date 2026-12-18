@@ -68,7 +68,10 @@ def _image_url(result: dict) -> str | None:
     images = result.get("images") or []
     if not images or not isinstance(images[0], dict) or not images[0].get("url"):
         return None
-    url = urljoin(ORIGIN, images[0]["url"])
+    raw_url = str(images[0]["url"])
+    if "\\" in raw_url or "@" in urlsplit(urljoin(ORIGIN, raw_url)).netloc:
+        raise PreviewError("image link is not on Eye.Art")
+    url = urljoin(ORIGIN, raw_url)
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.hostname != urlsplit(ORIGIN).hostname:
         raise PreviewError("image link is not on Eye.Art")

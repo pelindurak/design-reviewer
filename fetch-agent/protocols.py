@@ -267,7 +267,7 @@ async def ask_model(
         ctx,
         [{"role": "system", "content": system}, {"role": "user", "content": content}],
     )
-    action, detail, reply = split_action(output)
+    action, detail, reply = split_action(output.replace("\r\n", "\n").replace("\r", "\n"))
     if action in ("save_brand_rules", "make_preview") and not detail:
         # The reply may claim it was done, so don't send it.
         ctx.logger.warning(f"The model asked for {action} without its details")
@@ -287,6 +287,7 @@ async def ask_model(
             return PREVIEW_BUSY_REPLY, True, None
         if not _allow(_preview_calls, sender, MAX_PREVIEWS_PER_HOUR):
             return PREVIEW_LIMIT_REPLY, True, None
+        _previews_in_flight.add(sender)  # claimed now; run_preview releases it
         return reply, True, detail
     return reply, True, None
 
@@ -386,8 +387,8 @@ async def make_preview(ctx: Context, sender: str, screenshot_id: str, instructio
 async def run_preview(ctx: Context, sender: str, instructions: str) -> None:
     screenshot_id = get_for_chat(ctx, sender, "last_screenshot")
     if not screenshot_id:  # e.g. the review that offered it timed out
+        _previews_in_flight.discard(sender)
         return
-    _previews_in_flight.add(sender)
     await make_preview(ctx, sender, screenshot_id, instructions)
 
 
@@ -435,7 +436,12 @@ async def handle_message(ctx: Context, sender: str, msg: ChatMessage):
     except asyncio.TimeoutError:
         ctx.logger.warning(f"Reply deadline of {REPLY_DEADLINE_SECONDS}s exceeded")
         reply, preview = ERROR_REPLY, None
-    await ctx.send(sender, create_text_chat(reply))
+    try:
+        await ctx.send(sender, create_text_chat(reply))
+    except BaseException:
+        if preview:
+            _previews_in_flight.discard(sender)  # claimed in ask_model, never started
+        raise
     # The preview takes longer than the reply deadline: it follows as its own message.
     # Awaited here, not run as a background task: a hosted agent stops a handler's
     # background work as soon as the handler returns, so the preview never arrived.
