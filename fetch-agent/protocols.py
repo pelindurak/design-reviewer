@@ -43,7 +43,7 @@ from config import (
 import eye_art
 import export_client
 from fetch_users_ping import track_shipmas_user
-from http_client import fetch_image_data_url, fetch_stored_image
+from http_client import describe_attachment, fetch_image_data_url, fetch_stored_image
 
 protocol = Protocol(spec=chat_protocol_spec)
 
@@ -560,6 +560,9 @@ async def build_reply(
         screenshot_id = None  # first one stored in Agentverse: a preview can edit it
         for item, data_url in zip(attachments, results):
             if data_url and not isinstance(data_url, BaseException):
+                # Scheme, host and metadata keys only: shows how each chat client sends images.
+                kind = "stored in Agentverse" if data_url.startswith("data:") else "web link"
+                ctx.logger.info(f"Attachment {kind}: {describe_attachment(item)}")
                 images.append(data_url)
                 stored.append(str(item.resource_id) if data_url.startswith("data:") else None)
                 if screenshot_id is None and data_url.startswith("data:"):

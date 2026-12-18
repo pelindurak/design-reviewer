@@ -46,7 +46,7 @@ def _web_url(item: ResourceContent) -> str | None:
     return None
 
 
-def _describe(item: ResourceContent) -> str:
+def describe_attachment(item: ResourceContent) -> str:
     """Scheme, host and metadata keys only: full links can carry access tokens."""
     resource = item.resource[0] if isinstance(item.resource, list) and item.resource else item.resource
     if isinstance(resource, list):
@@ -98,4 +98,4 @@ def fetch_image_data_url(identity: Identity, item: ResourceContent) -> str:
         url = _web_url(item)
         if url:
             return url
-        raise AttachmentError(f"{exc} ({_describe(item)})") from exc
+        raise AttachmentError(f"{exc} ({describe_attachment(item)})") from exc
