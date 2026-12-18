@@ -1,0 +1,7 @@
+.venv
+data
+tests
+Dockerfile
+server.py
+storage_local.py
+.env

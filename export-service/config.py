@@ -2,16 +2,17 @@
 import os
 
 API_KEY = os.environ.get("EXPORT_API_KEY", "")
+CRON_SECRET = os.environ.get("CRON_SECRET", "")  # Vercel sends it to the daily cleanup job
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
 DATA_DIR = os.environ.get("EXPORT_DATA_DIR", os.path.join(os.path.dirname(__file__), "data"))
 PORT = int(os.environ.get("PORT", "8080"))
 
-# Request limits. The agent keeps up to 20 screenshots per chat, each under 2 MB;
-# base64 makes them a third bigger.
+# Request limits. The agent keeps up to 20 screenshots per chat, each under 2 MB.
+# Each is uploaded on its own: Vercel limits a request to 4.5 MB.
 MAX_IMAGES = 20
 MAX_IMAGE_BYTES = 2_000_000  # decoded size of one screenshot
 MAX_IMAGE_PIXELS = 40_000_000  # guards against decompression bombs
-MAX_REQUEST_BYTES = 60_000_000
+MAX_JSON_BYTES = 1_000_000  # the export request: text only, screenshots are uploaded first
 MAX_PREVIEWS = 20
 MAX_ACTION_LIST_CHARS = 30_000
 MAX_REVIEW_CHARS = 6_000

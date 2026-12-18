@@ -1,20 +1,22 @@
-"""Export service checks. Real HTTP on a local port, with the repo's mockup images and a
-fake preview download: no network calls.
+"""Export service checks. Real HTTP on a local port, the repo's mockup images, a fake
+preview download and a fake Vercel Blob: no network calls.
 
 Run from export-service/:   .venv/Scripts/python tests/test_export.py
 """
-import base64
-import http.client
 import contextlib
+import datetime as dt
+import http.client
 import io
 import json
 import pathlib
 import re
 import sys
+import tempfile
 import threading
 import urllib.error
 import urllib.request
 import zipfile
+from types import SimpleNamespace
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -24,10 +26,14 @@ import config  # noqa: E402
 import exporter  # noqa: E402
 import pdf_render  # noqa: E402
 import server  # noqa: E402
-from store import Store  # noqa: E402
-import tempfile  # noqa: E402
+from service import Service  # noqa: E402
+from storage_blob import BlobStorage  # noqa: E402
+from storage_local import LocalStorage  # noqa: E402
 
 KEY = "test-key"
+SESSION = "s" * 22
+PREVIEW_URL = "https://eye.art/api/images/895d38ac-36ad-4fc5-8533-ccbaa1b773e5"
+fetched = []
 
 
 def check(name, cond, detail=""):
@@ -35,21 +41,19 @@ def check(name, cond, detail=""):
     print("PASS", name)
 
 
-def shot(number, file="01-bad-landing.png", mime="image/png"):
-    data = base64.b64encode((MOCKUPS / file).read_bytes()).decode()
-    return {"number": number, "mime_type": mime, "data": data}
+def raw(file="01-bad-landing.png"):
+    return (MOCKUPS / file).read_bytes()
 
 
-PNG_PREVIEW = (MOCKUPS / "02-good-landing.png").read_bytes()
-PREVIEW_URL = "https://eye.art/api/images/895d38ac-36ad-4fc5-8533-ccbaa1b773e5"
-fetched = []
+def pic(file="01-bad-landing.png"):
+    return exporter.clean_upload(raw(file), "image/png", "x")
 
 
 def fake_fetch(url):
     fetched.append(url)
     if url.endswith("broken"):
         raise OSError("expired")
-    return PNG_PREVIEW
+    return raw("02-good-landing.png")
 
 
 ACTION_LIST = """# Action list
@@ -72,7 +76,7 @@ Change the button to solid teal `#0F766E` with white text. Şu başlığı büy�
 BODY = {
     "title": "Landing page review",
     "action_list": ACTION_LIST,
-    "screenshots": [shot(1), shot(2, "03-bad-mobile-signup.png"), shot(3, "05-bad-pricing.png")],
+    "session": SESSION,
     "reviews": {"1": "Verdict: weak CTA.", "2": "Verdict: form too long.", "9": "no such screenshot"},
     "previews": [
         {"url": PREVIEW_URL, "screenshot": 1},
@@ -81,46 +85,28 @@ BODY = {
     ],
     "client_id": "abc",
 }
-
-
-def call(base, method, path, body=None, key=KEY, raw=None):
-    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-    request = urllib.request.Request(base + path, data=data, method=method)
-    if key:
-        request.add_header("Authorization", f"Bearer {key}")
-    request.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(request) as response:
-            return response.status, response.read(), response.headers
-    except urllib.error.HTTPError as err:
-        return err.code, err.read(), err.headers
-
-
-def asjson(result):
-    return json.loads(result[1])
+UPLOADS = {1: "01-bad-landing.png", 2: "03-bad-mobile-signup.png", 3: "05-bad-pricing.png"}
+SHOTS = {n: pic(f) for n, f in UPLOADS.items()}
 
 
 # ---- validation and building, without HTTP ----
-def rejects(body, fragment):
+def rejects(call, fragment):
     try:
-        exporter.parse_request(body)
+        call()
     except exporter.RequestError as exc:
         return fragment in str(exc)
     return False
 
 
-check("needs an action list", rejects({"screenshots": []}, "action_list is required"))
-check("rejects non-objects", rejects([], "JSON object"))
-check("rejects too many screenshots", rejects({"action_list": "x", "screenshots": [shot(1)] * 21}, "At most"))
-check("rejects duplicate numbers", rejects({"action_list": "x", "screenshots": [shot(1), shot(1)]}, "twice"))
-check("rejects other types", rejects({"action_list": "x", "screenshots": [shot(1, mime="application/pdf")]}, "unsupported"))
-check("rejects bad base64", rejects({"action_list": "x", "screenshots": [{"number": 1, "mime_type": "image/png", "data": "%%%"}]}, "base64"))
-check("rejects fake images", rejects({"action_list": "x", "screenshots": [{"number": 1, "mime_type": "image/png", "data": base64.b64encode(b"hello").decode()}]}, "not a readable"))
-big = base64.b64encode(b"\0" * (config.MAX_IMAGE_BYTES + 1)).decode()
-check("rejects big screenshots", rejects({"action_list": "x", "screenshots": [{"number": 1, "mime_type": "image/png", "data": big}]}, "over"))
-check("rejects long lists", rejects({"action_list": "x" * (config.MAX_ACTION_LIST_CHARS + 1)}, "longer than"))
+check("needs an action list", rejects(lambda: exporter.parse_request({}, {}), "action_list is required"))
+check("rejects non-objects", rejects(lambda: exporter.parse_request([], {}), "JSON object"))
+check("rejects too many screenshots", rejects(lambda: exporter.parse_request({"action_list": "x"}, {n: SHOTS[1] for n in range(1, 22)}), "At most"))
+check("rejects other types", rejects(lambda: exporter.clean_upload(raw(), "application/pdf", "x"), "unsupported"))
+check("rejects fake images", rejects(lambda: exporter.clean_upload(b"hello", "image/png", "x"), "not a readable"))
+check("rejects big screenshots", rejects(lambda: exporter.clean_upload(b"\0" * (config.MAX_IMAGE_BYTES + 1), "image/png", "x"), "under"))
+check("rejects long lists", rejects(lambda: exporter.parse_request({"action_list": "x" * (config.MAX_ACTION_LIST_CHARS + 1)}, {}), "longer than"))
 
-parsed = exporter.parse_request(json.loads(json.dumps(BODY)))
+parsed = exporter.parse_request(json.loads(json.dumps(BODY)), SHOTS)
 previews = exporter.load_previews(parsed, fake_fetch)
 markdown, files = exporter.build_document(parsed, previews)
 check("title and date lead", markdown.startswith("# Landing page review\n\n20"), markdown[:60])
@@ -130,7 +116,7 @@ check("screenshots not placed inline go in the appendix",
       "![Screenshot 2](images/screenshot-02.png)" in markdown and "![Screenshot 3](images/screenshot-03.png)" in markdown)
 check("screenshot 1 is not repeated", markdown.count("images/screenshot-01.png") == 1)
 check("reviews sit with their screenshot", markdown.index("Verdict: weak CTA.") < markdown.index("### Screenshot 2") < markdown.index("Verdict: form too long."))
-check("failed preview stays a link", f"[Preview 2](https://eye.art/api/images/broken)" in markdown)
+check("failed preview stays a link", "[Preview 2](https://eye.art/api/images/broken)" in markdown)
 check("disallowed preview host is never fetched", all("evil" not in u for u in fetched), fetched)
 check("warnings explain what was left out",
       any("Preview 2" in w for w in parsed.warnings) and any("Preview 3" in w for w in parsed.warnings) and any("Review 9" in w for w in parsed.warnings),
@@ -145,64 +131,151 @@ pdf = pdf_render.render_pdf(markdown, files, "Landing page review")
 check("pdf is a PDF with the images in it", pdf[:5] == b"%PDF-" and pdf.count(b"/Subtype /Image") == 4, pdf.count(b"/Subtype /Image"))
 check("font covers Turkish, unknown glyphs become '?'", pdf_render.clean("şğıİ → ✓") == "şğıİ ? ?")
 
-# Other image types are converted, and labels can be translated.
 jpeg = io.BytesIO()
 exporter.Image.open(MOCKUPS / "06-good-mobile-home.png").convert("RGB").save(jpeg, "JPEG")
-mixed = exporter.parse_request({
-    "action_list": "![x](screenshot:1) ![y](screenshot:7)", "labels": {"screenshot": "Ekran", "screenshots": "Ekranlar"},
-    "screenshots": [{"number": 1, "mime_type": "image/jpeg", "data": base64.b64encode(jpeg.getvalue()).decode()}],
-})
+mixed = exporter.parse_request(
+    {"action_list": "![x](screenshot:1) ![y](screenshot:7)", "labels": {"screenshot": "Ekran", "screenshots": "Ekranlar"}},
+    {1: exporter.clean_upload(jpeg.getvalue(), "image/jpeg", "x")},
+)
 md, fl = exporter.build_document(mixed, {})
 check("JPEG kept as JPEG", "images/screenshot-01.jpg" in fl and fl["images/screenshot-01.jpg"][:2] == b"\xff\xd8")
 check("missing reference becomes plain text and a warning", "![y]" not in md and any("missing screenshot 7" in w for w in mixed.warnings))
-check("labels come from the request", "## Ekranlar" in md)
+check("labels come from the request", "## Ekranlar" in md and "### Ekran 1" in md)
 
-# ---- storage ----
+
+# ---- local storage ----
 with tempfile.TemporaryDirectory() as tmp:
     now = [1000.0]
-    store = Store(tmp, ttl=100, clock=lambda: now[0])
-    token, expires = store.save({"design-review.pdf": b"a", "design-review.zip": b"b"})
-    check("token is long and unguessable", len(token) == 32 and expires == 1100.0)
-    check("file readable before expiry", store.path(token, "design-review.pdf") is not None)
-    check("path tricks refused", store.path("../" + token[3:], "design-review.pdf") is None and store.path(token, "meta.json") is None)
+    store = LocalStorage(tmp, ttl=100, base_url="http://x", clock=lambda: now[0])
+    store.save_image(SESSION, 1, "image/png", b"one")
+    store.save_image(SESSION, 1, "image/png", b"uno")
+    check("re-upload replaces the screenshot", store.load_images(SESSION) == {1: (b"uno", "image/png")})
+    links = store.save_output({"design-review.pdf": b"a", "design-review.zip": b"b"})
+    token = links["design-review.pdf"].split("/")[-2]
+    check("token is long and unguessable", len(token) == 32)
+    check("file readable before expiry", store.output_path(token, "design-review.pdf") is not None)
+    check("path tricks refused", store.output_path("../" + token[3:], "design-review.pdf") is None and store.output_path(token, "meta.json") is None)
     now[0] = 1101.0
-    check("expired file is gone", store.path(token, "design-review.pdf") is None)
-    check("cleanup removes expired exports", store.cleanup() == 1 and not list(pathlib.Path(tmp).iterdir()))
+    check("expired file is gone", store.output_path(token, "design-review.pdf") is None)
+    check("cleanup removes expired screenshots and exports", store.cleanup() == 2 and not list((pathlib.Path(tmp) / "out").iterdir()))
 
-# ---- HTTP ----
+
+# ---- Vercel Blob storage, against a fake of its SDK ----
+class FakeSdk:
+    """Same calls as vercel.blob.sync, with blobs in memory."""
+
+    def __init__(self):
+        self.blobs, self.count = {}, 0
+        self.time = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
+
+    def put_blob(self, pathname, body, *, access, content_type=None, add_random_suffix=False, **kw):
+        assert access == "public" and add_random_suffix, "blobs must be public with a random suffix"
+        self.count += 1
+        stem, dot, ext = pathname.rpartition(".")
+        path = f"{stem}-r{self.count}{dot}{ext}"
+        url = f"https://store.public.blob.vercel-storage.com/{path}"
+        self.blobs[url] = SimpleNamespace(url=url, pathname=path, body=bytes(body), uploaded_at=self.time + dt.timedelta(seconds=self.count))
+        return SimpleNamespace(url=url, download_url=url + "?download=1")
+
+    def query_blobs(self, *, prefix=None, **kw):
+        return [b for b in list(self.blobs.values()) if not prefix or b.pathname.startswith(prefix)]
+
+    def get_blob(self, url, *, access):
+        return SimpleNamespace(body=self.blobs[url].body)
+
+    def delete_blob(self, urls):
+        for u in ([urls] if isinstance(urls, str) else urls):
+            self.blobs.pop(u, None)
+
+
+sdk = FakeSdk()
+blob = BlobStorage(ttl=100, sdk=sdk, clock=lambda: sdk.time + dt.timedelta(seconds=sdk.count + 50))
+blob.save_image(SESSION, 1, "image/png", b"first")
+blob.save_image(SESSION, 2, "image/jpeg", b"second")
+blob.save_image(SESSION, 1, "image/png", b"newest")
+blob.save_image("o" * 22, 1, "image/png", b"other session")
+loaded = blob.load_images(SESSION)
+check("blob: newest upload per number, own session only", loaded == {1: (b"newest", "image/png"), 2: (b"second", "image/jpeg")}, loaded)
+out = blob.save_output({"design-review.pdf": b"%PDF", "design-review.zip": b"PK"})
+check("blob: output links are download links", all(u.endswith("?download=1") for u in out.values()), out)
+blob.delete_session(SESSION)
+check("blob: deleting a session leaves others", blob.load_images(SESSION) == {} and len(blob.load_images("o" * 22)) == 1)
+before = len(sdk.blobs)
+sdk.blobs[next(iter(sdk.blobs))].uploaded_at = sdk.time - dt.timedelta(seconds=1000)  # one old blob
+check("blob: cleanup removes only old blobs", blob.cleanup() == 1 and len(sdk.blobs) == before - 1, (before, len(sdk.blobs)))
+
+
+# ---- HTTP (local adapter around the same Service the Vercel functions use) ----
+def call(base, method, path, body=None, key=KEY, data=None, content_type="application/json"):
+    payload = data if data is not None else (json.dumps(body).encode() if body is not None else None)
+    request = urllib.request.Request(base + path, data=payload, method=method)
+    if key:
+        request.add_header("Authorization", f"Bearer {key}")
+    request.add_header("Content-Type", content_type)
+    try:
+        with urllib.request.urlopen(request) as response:
+            return response.status, response.read(), response.headers
+    except urllib.error.HTTPError as err:
+        return err.code, err.read(), err.headers
+
+
+def upload(base, session, number, data, key=KEY, content_type="image/png"):
+    return call(base, "POST", f"/upload?session={session}&number={number}", data=data, key=key, content_type=content_type)
+
+
+def asjson(result):
+    return json.loads(result[1])
+
+
 with tempfile.TemporaryDirectory() as tmp:
     now = [1000.0]
-    store = Store(tmp, ttl=config.TTL_SECONDS, clock=lambda: now[0])
-    srv = server.make_server("127.0.0.1", 0, KEY, store, "", fake_fetch)
-    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    store = LocalStorage(tmp, ttl=config.TTL_SECONDS, clock=lambda: now[0])
+    svc = Service(store, KEY, cron_secret="cron-secret", fetch=fake_fetch)
+    srv = server.make_server("127.0.0.1", 0, svc, store)
+    port = srv.server_address[1]
+    store.base_url = f"http://127.0.0.1:{port}"
+    base = store.base_url
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     log = io.StringIO()
     with contextlib.redirect_stderr(log):
         check("health", asjson(call(base, "GET", "/health", key=None)) == {"ok": True})
-        check("no key refused", call(base, "POST", "/export", BODY, key=None)[0] == 401)
-        check("wrong key refused", call(base, "POST", "/export", BODY, key="nope")[0] == 401)
-        check("bad JSON is a 400", call(base, "POST", "/export", raw=b"{nope")[0] == 400)
-        check("empty body refused", call(base, "POST", "/export", raw=b"")[0] in (411, 413))
-        check("validation errors are 400s", call(base, "POST", "/export", {"screenshots": []})[0] == 400)
-        # Claim a huge body without sending it: the service must refuse before reading.
-        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1])
+        check("upload needs the key", upload(base, SESSION, 1, raw(), key=None)[0] == 401)
+        check("upload refuses a wrong key", upload(base, SESSION, 1, raw(), key="nope")[0] == 401)
+        check("upload refuses bad sessions", upload(base, "short", 1, raw())[0] == 400)
+        check("upload refuses bad numbers", upload(base, SESSION, "x", raw())[0] == 400 and upload(base, SESSION, 0, raw())[0] == 400)
+        check("upload refuses non-images", upload(base, SESSION, 1, b"not an image")[0] == 400)
+        check("upload refuses other types", upload(base, SESSION, 1, raw(), content_type="application/pdf")[0] == 400)
+        check("upload refuses oversize", upload(base, SESSION, 1, b"\0" * (config.MAX_IMAGE_BYTES + 1))[0] == 413)
+        for n, f in UPLOADS.items():
+            assert upload(base, SESSION, n, raw(f))[0] == 200
+        check("screenshots uploaded one by one", sorted(store.load_images(SESSION)) == [1, 2, 3], store.load_images(SESSION).keys())
+
+        check("export needs the key", call(base, "POST", "/export", BODY, key=None)[0] == 401)
+        check("bad JSON is a 400", call(base, "POST", "/export", data=b"{nope")[0] == 400)
+        check("validation errors are 400s", call(base, "POST", "/export", {"session": SESSION})[0] == 400)
+        conn = http.client.HTTPConnection("127.0.0.1", port)
         conn.putrequest("POST", "/export")
         conn.putheader("Authorization", f"Bearer {KEY}")
-        conn.putheader("Content-Length", str(config.MAX_REQUEST_BYTES + 1))
+        conn.putheader("Content-Length", str(config.MAX_JSON_BYTES + 1))
         conn.endheaders()
-        check("oversize request is a 413", conn.getresponse().status == 413)
+        check("oversize export request is a 413", conn.getresponse().status == 413)
         conn.close()
 
         result = call(base, "POST", "/export", BODY)
         out = asjson(result)
         check("export succeeds with links and warnings", result[0] == 200 and out["pdf_url"].startswith(base + "/d/") and len(out["warnings"]) == 3, out)
+        check("screenshots are deleted after the export", store.load_images(SESSION) == {})
         got_pdf = call(base, "GET", out["pdf_url"][len(base):], key=None)
         got_zip = call(base, "GET", out["zip_url"][len(base):], key=None)
         check("pdf downloads as an attachment", got_pdf[0] == 200 and got_pdf[1][:5] == b"%PDF-" and "attachment" in got_pdf[2]["Content-Disposition"] and got_pdf[2]["X-Content-Type-Options"] == "nosniff")
+        check("pdf holds all the uploaded screenshots", got_pdf[1].count(b"/Subtype /Image") == 4)
         check("zip downloads", got_zip[0] == 200 and "action-list.md" in zipfile.ZipFile(io.BytesIO(got_zip[1])).namelist())
         check("unknown token is 404", call(base, "GET", "/d/" + "A" * 32 + "/design-review.pdf", key=None)[0] == 404)
         now[0] += config.TTL_SECONDS + 1
         check("link stops working after 24 hours", call(base, "GET", out["pdf_url"][len(base):], key=None)[0] == 404)
+
+        check("cleanup refuses strangers", call(base, "POST", "/cleanup", data=b"", key=None)[0] == 401)
+        check("cleanup accepts the cron secret", call(base, "POST", "/cleanup", data=b"", key="cron-secret")[0] == 200)
 
         # Per-user rate limit: the 10th export in an hour passes, the 11th doesn't.
         small = {"action_list": "1. fix it", "client_id": "limited"}
@@ -211,13 +284,21 @@ with tempfile.TemporaryDirectory() as tmp:
         check("other users unaffected", call(base, "POST", "/export", {**small, "client_id": "other"})[0] == 200)
     srv.shutdown()
     logged = log.getvalue()
-    check("logs hold no tokens, screenshots or text",
-          out["pdf_url"].split("/")[-2] not in logged and "Şu başlığı" not in logged and BODY["screenshots"][0]["data"][:40] not in logged and "<token>" in logged, logged[:300])
+    token = out["pdf_url"].split("/")[-2]
+    check("logs hold no tokens, sessions, screenshots or text",
+          token not in logged and SESSION not in logged and "Şu başlığı" not in logged and "<token>" in logged, logged[:300])
 
 try:
-    server.make_server("127.0.0.1", 0, "", Store(tempfile.mkdtemp(), 1))
+    Service(LocalStorage(tempfile.mkdtemp(), 1), "")
     check("refuses to run without a key", False)
 except ValueError:
     check("refuses to run without a key", True)
+
+# The Vercel handlers load and expose the class Vercel looks for.
+import importlib  # noqa: E402
+
+for route in ("upload", "export", "cleanup"):
+    module = importlib.import_module(f"api.{route}")
+    check(f"api/{route}.py exposes handler", isinstance(module.handler, type) and hasattr(module.handler, "do_POST"))
 
 print("\nAll export service checks passed.")

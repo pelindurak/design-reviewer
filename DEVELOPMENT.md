@@ -59,24 +59,25 @@ avctl hosting logs
 
 `export-service/` is a small Python service the agent calls to turn a chat into a PDF (for designers) and a zip (`action-list.md` plus `images/`, for coding agents). It only formats what the agent sends. It is not wired to the agent yet.
 
-**Why a container, not Vercel or Cloudflare functions:** download links must outlive the request and expire after about 24 hours, which serverless functions can't do without extra storage and a cleanup job. A single container with a disk volume is simpler, runs identically on a laptop, and uses only the standard library for the server. ReportLab (PDF, with the Vera font it ships, so Turkish and other Latin text works), Pillow and markdown-it-py are the only dependencies.
+It runs on **Vercel** (Python functions in `export-service/api/`, files in Vercel Blob) or locally (`server.py`, files on disk). Both call the same code in `service.py`. Vercel limits one request to 4.5 MB, so the agent **uploads each screenshot on its own** and then sends a small JSON request. ReportLab (PDF, with the Vera font it ships, so Turkish and other Latin text works), Pillow and markdown-it-py build the files.
 
 ```bash
 cd export-service
 uv venv .venv && uv pip install -r requirements.txt --python .venv/Scripts/python.exe   # .venv/bin/python on macOS / Linux
-.venv/Scripts/python tests/test_export.py        # real HTTP, mockup images, no network
+.venv/Scripts/python tests/test_export.py        # real HTTP, mockup images, fake Blob, no network
 EXPORT_API_KEY=local-key PUBLIC_BASE_URL=http://127.0.0.1:8080 .venv/Scripts/python server.py
 ```
 
-**Deploy:** any host that runs a Dockerfile with a persistent volume (Fly.io, Railway, Render with a disk). Mount the volume at `/data`, then set secrets `EXPORT_API_KEY` (long random string; the agent sends it) and `PUBLIC_BASE_URL` (the public https address, no trailing slash). Without a persistent volume, links stop working when the host restarts. Settings are in `export-service/config.py` and `.env.example`.
+**What the agent sends** (every call has the header `Authorization: Bearer <EXPORT_API_KEY>`):
 
-**`POST /export`**, header `Authorization: Bearer <EXPORT_API_KEY>`, JSON body (all text is the agent's own; at most 60 MB, 20 screenshots under 2 MB each):
+1. `POST /api/upload?session=<id>&number=<N>` once per screenshot. The body is the raw image bytes and `Content-Type` is its type (`image/png`, `image/jpeg`, `image/webp` or `image/gif`). Up to 20 per session, each under 2 MB. `session` is a random string of 22 to 64 characters (`A-Z a-z 0-9 - _`) that the agent makes up for this export, for example `secrets.token_urlsafe(16)`. Sending a number again replaces it.
+2. `POST /api/export` with a small JSON body (under 1 MB):
 
 ```json
 {
+  "session": "<the same id>",
   "title": "Landing page review",
   "action_list": "Markdown written by the agent. Place images with ![alt](screenshot:2) or ![alt](preview:1).",
-  "screenshots": [{"number": 1, "mime_type": "image/png", "data": "<base64>"}],
   "reviews": {"1": "review text saved for screenshot 1"},
   "previews": [{"url": "https://eye.art/api/images/...", "screenshot": 1}],
   "labels": {"screenshots": "Screenshots", "screenshot": "Screenshot", "preview": "Preview", "review": "Review"},
@@ -87,5 +88,12 @@ EXPORT_API_KEY=local-key PUBLIC_BASE_URL=http://127.0.0.1:8080 .venv/Scripts/pyt
 - Only `action_list` is required. `labels` lets the agent translate the few headings the service adds; they default to English.
 - `screenshot:N` is screenshot number N; `preview:K` is the K-th item of `previews` (1-based). Screenshots and previews not placed in the list are added after it with their review, so nothing the agent sends is lost.
 - Eye.Art previews (https, host `eye.art` only, no redirects) are copied into the files at export time. A preview that can't be copied stays a link and adds a warning.
-- Response: `{"pdf_url", "zip_url", "expires_at", "warnings": []}`. Errors are `{"error": "..."}` with 400 (invalid), 401 (key), 413 (too big), 429 (limit: 10 per `client_id` and 120 overall per hour), 503 (busy or storage full).
+- Response: `{"pdf_url", "zip_url", "expires_at", "warnings": []}`. The uploaded screenshots are deleted after the export. Errors are `{"error": "..."}` with 400 (invalid), 401 (key), 413 (too big), 429 (limit: 10 per `client_id` and 120 overall per hour, counted per server instance), 503 (busy or storage full).
 - Logs hold only status and counts, never tokens, text or images.
+
+**Deploy on Vercel** (Root Directory `export-service`):
+
+1. Import the GitHub repo as a new Vercel project and set the Root Directory to `export-service`.
+2. Storage tab: create a **Blob** store with **Public** access and connect it to the project. This adds `BLOB_READ_WRITE_TOKEN`. Links are public but unguessable (a random suffix in every address).
+3. Settings, Environment Variables: add `EXPORT_API_KEY` (long random string; the agent sends it) and `CRON_SECRET` (another random string).
+4. Deploy. A daily cron job (`/api/cleanup`, 04:00 UTC) deletes Blob files older than 24 hours, and every export also cleans up, so a link can live a little past 24 hours when nothing else runs.

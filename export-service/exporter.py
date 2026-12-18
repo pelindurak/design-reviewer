@@ -5,8 +5,6 @@ Markdown, and every piece of wording comes from the request. The agent places a
 screenshot or preview inside the list with a normal Markdown image whose address is
 `screenshot:N` (screenshot number N) or `preview:K` (the K-th item of `previews`).
 """
-import base64
-import binascii
 import io
 import re
 import urllib.error
@@ -91,8 +89,18 @@ def _text(value, name: str, limit: int, required: bool = False) -> str:
     return value
 
 
-def parse_request(body) -> Export:
-    """Validate the request JSON. Raises RequestError with a safe message."""
+def clean_upload(raw: bytes, mime_type: str, what: str) -> Picture:
+    """Check one uploaded screenshot: allowed type, size, and really an image."""
+    if mime_type not in ALLOWED_INPUT_TYPES:
+        raise RequestError(f"{what} has an unsupported type")
+    if not raw or len(raw) > config.MAX_IMAGE_BYTES:
+        raise RequestError(f"{what} must be under {config.MAX_IMAGE_BYTES} bytes", 413)
+    return _clean_image(raw, what)
+
+
+def parse_request(body, screenshots: dict[int, Picture]) -> Export:
+    """Validate the request JSON. screenshots are the already-checked uploads, by number.
+    Raises RequestError with a safe message."""
     if not isinstance(body, dict):
         raise RequestError("The body must be a JSON object")
     action_list = _text(body.get("action_list"), "action_list", config.MAX_ACTION_LIST_CHARS, True)
@@ -107,32 +115,8 @@ def parse_request(body) -> Export:
         if key in given:
             labels[key] = _text(given[key], f"labels.{key}", config.MAX_LABEL_CHARS) or labels[key]
 
-    shots = body.get("screenshots") or []
-    if not isinstance(shots, list):
-        raise RequestError("screenshots must be a list")
-    if len(shots) > config.MAX_IMAGES:
+    if len(screenshots) > config.MAX_IMAGES:
         raise RequestError(f"At most {config.MAX_IMAGES} screenshots", 413)
-    screenshots: dict[int, Picture] = {}
-    for item in shots:
-        if not isinstance(item, dict):
-            raise RequestError("Each screenshot must be an object")
-        number = item.get("number")
-        if not isinstance(number, int) or isinstance(number, bool) or not 1 <= number <= 999:
-            raise RequestError("Each screenshot needs a number from 1 to 999")
-        if number in screenshots:
-            raise RequestError(f"Screenshot {number} appears twice")
-        if item.get("mime_type") not in ALLOWED_INPUT_TYPES:
-            raise RequestError(f"Screenshot {number} has an unsupported mime_type")
-        data = item.get("data")
-        if not isinstance(data, str):
-            raise RequestError(f"Screenshot {number} needs base64 data")
-        try:
-            raw = base64.b64decode(data, validate=True)
-        except (binascii.Error, ValueError):
-            raise RequestError(f"Screenshot {number} is not valid base64") from None
-        if len(raw) > config.MAX_IMAGE_BYTES:
-            raise RequestError(f"Screenshot {number} is over {config.MAX_IMAGE_BYTES} bytes", 413)
-        screenshots[number] = _clean_image(raw, f"Screenshot {number}")
 
     warnings: list[str] = []
     reviews: dict[int, str] = {}
