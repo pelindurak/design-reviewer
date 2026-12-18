@@ -95,7 +95,7 @@ def reply_to(item):
 
 
 reply, calls, _ = reply_to(attachment(LINK))
-assert reply == "review", reply
+assert reply.startswith("review") and "couldn't keep this screenshot" in reply, reply
 assert calls[0][1]["content"][1] == {"type": "image_url", "image_url": {"url": LINK}}
 # A link is never fetched here, so there's nothing a preview could edit.
 assert "Screenshot available for a preview: no" in calls[0][1]["content"][0]["text"]

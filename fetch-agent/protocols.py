@@ -518,6 +518,14 @@ async def run_review(
             save_for_chat(ctx, sender, "last_screenshot", screenshot_id)
         else:
             clear_for_chat(ctx, sender, "last_screenshot")
+        # Said after saving, so the note isn't part of the saved review.
+        unkept = [i for i, ref in enumerate(stored, 1) if ref is None]
+        if unkept:
+            which = "this screenshot" if len(images) == 1 else f"image {', '.join(map(str, unkept))}"
+            reply += (
+                f"\n\nNote: I couldn't keep {which} (it is over 2 MB, or I couldn't download it), "
+                "so it was reviewed but can't be previewed or exported."
+            )
     return reply, followup
 
 
@@ -561,12 +569,17 @@ async def build_reply(
         for item, data_url in zip(attachments, results):
             if data_url and not isinstance(data_url, BaseException):
                 # Scheme, host and metadata keys only: shows how each chat client sends images.
-                kind = "stored in Agentverse" if data_url.startswith("data:") else "web link"
+                ref = getattr(data_url, "ref", str(item.resource_id)) if data_url.startswith("data:") else None
+                kind = (
+                    "web link, passed to the model" if ref is None
+                    else "web link, downloaded" if ref.startswith("link:")
+                    else "stored in Agentverse"
+                )
                 ctx.logger.info(f"Attachment {kind}: {describe_attachment(item)}")
                 images.append(data_url)
-                stored.append(str(item.resource_id) if data_url.startswith("data:") else None)
-                if screenshot_id is None and data_url.startswith("data:"):
-                    screenshot_id = str(item.resource_id)
+                stored.append(ref)  # None: can't be kept for previews or exports
+                if screenshot_id is None and ref:
+                    screenshot_id = ref
             else:
                 ctx.logger.warning(
                     f"Attachment {item.resource_id} could not be read: {data_url}"
