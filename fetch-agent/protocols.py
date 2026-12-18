@@ -180,16 +180,17 @@ REVIEW_PROMPT = """Review the attached screenshot against this checklist:
 9. Do images and icons carry meaning?
 
 For every problem, name the element, say what's wrong, and give the fix. Be specific, not generic.
+Every fix gives one decision with a concrete value: a hex color, a px size, a contrast ratio or the exact new text. Never offer alternatives ("or"), and never write "consider" or "ensure". Make sure your fixes don't contradict each other. Never suggest renaming the product or brand; a name can be supported with a descriptor or page title instead.
 
-Reply in plain markdown, max 250 words, in exactly this structure:
+Reply in plain markdown, max 300 words including the ending lines, in exactly this structure:
 - One-line verdict.
 - Numbered top 3 fixes.
-- Sections "Layout", "Copy", "Contrast and accessibility", "Spacing": up to two lines each, skip a section if nothing to fix.
+- Sections "Layout", "Copy", "Contrast and accessibility", "Spacing", each its own paragraph with a blank line between, up to two lines each, skip a section if nothing to fix. "Contrast and accessibility" must name the element and give its ratio, or be skipped.
 - "What works:" one line.
 """
-REVIEW_ENDING_WITH_PREVIEW = """- End with two short lines. First, offer a preview of this screen with the top 3 fixes applied, and say it's made by Eye.Art, an AI image service that may keep the screenshot for up to 30 days. Then: Ask me anything about this review, e.g. "how do I fix number 2?" or "rewrite the headline".
+REVIEW_ENDING_WITH_PREVIEW = """- Put a line with only <<<ending>>> after "What works:", then end with two short lines, written to the user in your own words, not copied from these instructions. First, ask if they'd like a preview of this screen with the top 3 fixes applied (for example: "Want a preview of this screen with the top 3 fixes applied? It's made by Eye.Art, an AI image service that may keep your screenshot for up to 30 days."). Then: Ask me anything about this review, e.g. "how do I fix number 2?" or "rewrite the headline".
 """
-REVIEW_ENDING = """- End with: Ask me anything about this review, e.g. "how do I fix number 2?" or "rewrite the headline".
+REVIEW_ENDING = """- Put a line with only <<<ending>>> after "What works:", then end with: Ask me anything about this review, e.g. "how do I fix number 2?" or "rewrite the headline".
 """
 
 CHAT_PROMPT = """Reply to the user's message. No image arrived with it.
@@ -358,6 +359,26 @@ ACTION_PATTERN = re.compile(
 )
 
 
+ENDING_MARKER = "<<<ending>>>"
+_ENDING_LINE = re.compile(r"eye\.art|ask me anything|export this chat", re.IGNORECASE)
+
+
+def split_ending(reply: str) -> tuple[str, str]:
+    """(review to save, reply to send). The model puts ENDING_MARKER before its closing
+    lines; the marker is removed from the reply. Without a marker, trailing lines that
+    are the preview offer, the "ask me anything" line or the export line are cut from
+    the saved review only."""
+    if ENDING_MARKER in reply:
+        body, _, ending = reply.partition(ENDING_MARKER)
+        body, ending = body.rstrip(), ending.strip()
+        return body, f"{body}\n\n{ending}" if ending else body
+    lines = reply.rstrip().split("\n")
+    while lines and (not lines[-1].strip() or _ENDING_LINE.search(lines[-1])):
+        lines.pop()
+    body = "\n".join(lines).rstrip()
+    return (body or reply), reply
+
+
 def split_action(output: str) -> tuple[str, str, str]:
     """(action, brand rules, reply for the user) from the model's output."""
     match = ACTION_PATTERN.search(output)
@@ -505,8 +526,12 @@ async def run_review(
     for url in images:
         content.append({"type": "image_url", "image_url": {"url": url}})
     reply, answered, followup = await ask_model(ctx, sender, content, screenshot_id)
+    review = reply
     if answered and reply not in SYSTEM_NOTICES:
-        save_for_chat(ctx, sender, "last_review", reply)
+        # The chat's own closing lines (preview offer, "ask me anything") stay in the
+        # message but are not part of the saved review, so exports never show them.
+        review, reply = split_ending(reply)
+        save_for_chat(ctx, sender, "last_review", review)
         keep = [i for i in stored if i]
         if keep:
             add_screenshots(ctx, sender, keep)
@@ -514,7 +539,7 @@ async def run_review(
         kept = chat_screenshots(ctx, sender)
         covered = [kept.index(i) + 1 for i in keep if i in kept]
         if covered:
-            save_review(ctx, sender, covered, reply)
+            save_review(ctx, sender, covered, review)
             save_for_chat(ctx, sender, "last_review_shots", covered)
         else:
             clear_for_chat(ctx, sender, "last_review_shots")
@@ -628,15 +653,19 @@ async def run_preview(ctx: Context, sender: str, instructions: str) -> None:
     await make_preview(ctx, sender, screenshot_id, instructions)
 
 
-EXPORT_PROMPT = """Write the action list for this chat, for a designer or a coding agent who has not seen it. It will be turned into a PDF and a Markdown file.
+EXPORT_PROMPT = """Write the action list for this chat, for a designer or a coding agent who has not seen it. It will be turned into a slide deck (PDF) and a Markdown file.
 
 Use only what the reviews and the chat below say. Don't invent problems, numbers or colors.
-Format, in plain markdown:
-- One short summary paragraph.
-- A numbered list of actions, most important first. For each: a bold one-line title, then "Where:" (the screenshot number and the exact element), "Change:" (the exact fix: text, colors as hex, sizes, spacing), and "Why:" (one line).
-- Include every change the user asked for in the chat, and apply any saved brand rules.
-- Place an image under an action where it helps: ![Screenshot 2](screenshot:2) for screenshot 2, ![Preview](preview:1) for the first preview. Use only the numbers listed below.
-- End with "Brand rules" if any are saved.
+Format, in plain markdown, in this order:
+- One short summary paragraph, no heading. Name each screen by what it is, as shown in the screenshot (its product or page name), never by a name a fix suggests.
+- Then one section per screenshot that has a review, in screenshot order, headed "## Screenshot N: what the screen is". Under it, its actions as a numbered list that keeps counting across sections (the second section continues the number). Within a section, most important first.
+- Each action is: a bold one-line title, then three bullets: "Where:" (the exact element), "Change:" (one exact fix with the text, hex colors, px sizes or spacing to use), "Why:" (one line).
+- One action per problem. Merge actions that fix the same thing, and don't add a generic "all text" or "all spacing" action when specific ones already cover it.
+- Every Change is one decision: no alternatives ("or"), and never "consider", "ensure" or "immediately". If a review hedged, pick the option that fits the screen.
+- Include every change the user asked for in the chat.
+- Don't place images: each screenshot and its preview are added automatically after the list.
+- Never copy the chat's own lines: preview offers, "ask me anything", export tips.
+- End with a "## Brand rules" section only if brand rules are saved, listing exactly those rules and nothing else. Colors a review suggested are not brand rules.
 No ACTION line. Reply in the user's language."""
 
 # Image placements the service doesn't know about are removed; the service adds any

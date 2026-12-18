@@ -101,7 +101,13 @@ with mock.patch.object(protocols, "call_model", fake_model), \
     shot = screenshot()
     sent, prompt = say("", "ACTION: none\n1. Make the button teal\nWant a preview? (Eye.Art)", shot)
     check("review offers a preview, mentioning Eye.Art",
-          "offer a preview" in prompt and "Eye.Art" in prompt and "30 days" in prompt, prompt)
+          "preview of this screen" in prompt and "Eye.Art" in prompt and "30 days" in prompt, prompt)
+    # The chat's closing lines stay in the message but are not part of the saved review.
+    body, full = protocols.split_ending("Verdict: ok.\n\n<<<ending>>>\nWant a preview? (Eye.Art)\nAsk me anything about this review.")
+    check("ending marker splits the review from the closing lines", body == "Verdict: ok." and full.endswith("Ask me anything about this review.") and "<<<" not in full, (body, full))
+    body, full = protocols.split_ending("Verdict: ok.\nWhat works: x.\n\nWant a preview? (Eye.Art)\nAsk me anything about this review.\nYou can also ask me to export this chat.")
+    check("without a marker the closing lines are still cut from the saved review", body == "Verdict: ok.\nWhat works: x." and "export this chat" in full, (body, full))
+    check("a reply with no closing lines is kept whole", protocols.split_ending("Verdict: fine.") == ("Verdict: fine.", "Verdict: fine."))
     check("review screenshot saved", saved_screenshot() == str(shot.resource_id), store)
     check("review saved", store[f"last_review:{SENDER}"][str(CHAT)].startswith("1. Make"), store)
 

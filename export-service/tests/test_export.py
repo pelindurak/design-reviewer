@@ -129,6 +129,14 @@ check("image types are PNG", archive.read("images/screenshot-01.png")[:4] == b"\
 
 pdf = pdf_render.render_pdf(markdown, files, "Landing page review")
 check("pdf is a PDF with the images in it", pdf[:5] == b"%PDF-" and pdf.count(b"/Subtype /Image") == 4, pdf.count(b"/Subtype /Image"))
+check("pdf pages are 16:9 slides", pdf.count(b"/MediaBox [ 0 0 960 540 ]") == pdf.count(b"/Type /Page\n") and pdf.count(b"/Type /Page\n") >= 4, pdf.count(b"/Type /Page\n"))
+long_list = "Intro paragraph. " * 40 + "\n\n## Section\n\n" + "\n".join(
+    f"{n}. **Fix number {n} with a long title that goes on for quite a while to test wrapping**\n   - Where: " + "the element " * 30
+    + f"\n   - Change: set it to `#12345{n % 10}` " + "and keep going " * 60 + "\n   - Why: " + "because " * 40
+    for n in range(1, 25)) + "\n\n## Rules\n\n" + "\n".join(f"- Rule {n}: use #0056b3 " + "text " * 50 for n in range(30)) + "\n\n" + "\n\n".join("Paragraph " + "words " * 200 for _ in range(6))
+stress = pdf_render.render_pdf("# Big\n\n2026-12-18\n\n" + long_list + "\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```\n", {}, "Big")
+check("long and odd content still makes a deck", stress[:5] == b"%PDF-" and stress.count(b"/Type /Page\n") > 30, stress.count(b"/Type /Page\n"))
+check("empty and odd markdown does not crash", pdf_render.render_pdf("", {}, "x")[:5] == b"%PDF-" and pdf_render.render_pdf("just text", {}, "x")[:5] == b"%PDF-")
 check("font covers Turkish, unknown glyphs become '?'", pdf_render.clean("şğıİ → ✓") == "şğıİ ? ?")
 
 jpeg = io.BytesIO()

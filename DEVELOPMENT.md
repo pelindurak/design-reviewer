@@ -57,7 +57,7 @@ avctl hosting logs
 
 ## Export service
 
-`export-service/` is a small Python service the agent calls to turn a chat into a PDF (for designers) and a zip (`action-list.md` plus `images/`, for coding agents). It only formats what the agent sends.
+`export-service/` is a small Python service the agent calls to turn a chat into a slide-deck PDF in a brand-guideline style (for designers) and a zip (`action-list.md` plus `images/`, for coding agents). It only formats what the agent sends.
 
 It runs on **Vercel** (one WSGI app, `export-service/app.py`, files in Vercel Blob) or locally (`local_server.py`, files on disk). Both call the same code in `service.py`. Vercel limits one request to 4.5 MB, so the agent **uploads each screenshot on its own** and then sends a small JSON request. ReportLab (PDF, with the Vera font it ships, so Turkish and other Latin text works), Pillow and markdown-it-py build the files.
 
