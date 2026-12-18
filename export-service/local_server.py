@@ -6,7 +6,7 @@ GET  /d/<token>/<file>             the PDF or zip, until it expires
 GET  /health
 
 Run:  EXPORT_API_KEY=... PUBLIC_BASE_URL=http://127.0.0.1:8080 python server.py
-(The hosted version is api/*.py on Vercel.)
+(The hosted version is app.py on Vercel.)
 """
 import json
 import re
@@ -83,16 +83,17 @@ def make_server(host, port, service: Service, storage: LocalStorage):
         def do_POST(self):
             url = urllib.parse.urlsplit(self.path)
             auth = self.headers.get("Authorization", "")
-            if url.path not in ("/upload", "/export", "/cleanup"):
+            route = url.path.removeprefix("/api")  # the same addresses as on Vercel work
+            if route not in ("/upload", "/export", "/cleanup"):
                 return self.reply(404, {"error": "Not found"})
-            if not service.authorized(auth, cron=url.path == "/cleanup"):
+            if not service.authorized(auth, cron=route == "/cleanup"):
                 return self.reply(401, {"error": "Unauthorized"})
-            if url.path == "/cleanup":
+            if route == "/cleanup":
                 return self.reply(*service.cleanup(auth)[:2])
-            raw = self.body(config.MAX_IMAGE_BYTES if url.path == "/upload" else config.MAX_JSON_BYTES)
+            raw = self.body(config.MAX_IMAGE_BYTES if route == "/upload" else config.MAX_JSON_BYTES)
             if raw is None:
                 return
-            if url.path == "/upload":
+            if route == "/upload":
                 query = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
                 return self.reply(*service.upload(auth, query, self.headers.get("Content-Type", ""), raw))
             return self.reply(*service.export(auth, raw))

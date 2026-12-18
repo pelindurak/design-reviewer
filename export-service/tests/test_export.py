@@ -25,7 +25,7 @@ MOCKUPS = HERE.parents[1] / "tests" / "mockups"
 import config  # noqa: E402
 import exporter  # noqa: E402
 import pdf_render  # noqa: E402
-import server  # noqa: E402
+import local_server as server  # noqa: E402
 from service import Service  # noqa: E402
 from storage_blob import BlobStorage  # noqa: E402
 from storage_local import LocalStorage  # noqa: E402
@@ -294,11 +294,33 @@ try:
 except ValueError:
     check("refuses to run without a key", True)
 
-# The Vercel handlers load and expose the class Vercel looks for.
-import importlib  # noqa: E402
+# The Vercel entrypoint (WSGI): same Service, called the way Vercel calls it.
+import app as vercel_app  # noqa: E402
 
-for route in ("upload", "export", "cleanup"):
-    module = importlib.import_module(f"api.{route}")
-    check(f"api/{route}.py exposes handler", isinstance(module.handler, type) and hasattr(module.handler, "do_POST"))
+with tempfile.TemporaryDirectory() as tmp:
+    store = LocalStorage(tmp, ttl=config.TTL_SECONDS, base_url="https://example.test")
+    wsgi = vercel_app.make_app(lambda: Service(store, KEY, "cron-secret", fake_fetch))
+    shared = Service(store, KEY, "cron-secret", fake_fetch)
+    wsgi = vercel_app.make_app(lambda: shared)
+
+    def wsgi_call(method, path, body=b"", query="", key=KEY, content_type="image/png"):
+        env = {"REQUEST_METHOD": method, "PATH_INFO": path, "QUERY_STRING": query, "CONTENT_TYPE": content_type,
+               "CONTENT_LENGTH": str(len(body)) if body else "", "wsgi.input": io.BytesIO(body)}
+        if key:
+            env["HTTP_AUTHORIZATION"] = f"Bearer {key}"
+        seen = {}
+        out = b"".join(wsgi(env, lambda status, headers: seen.update(status=int(status.split()[0]))))
+        return seen["status"], (json.loads(out) if out else {})
+
+    check("wsgi: health", wsgi_call("GET", "/health", key=None) == (200, {"ok": True}))
+    check("wsgi: unknown path", wsgi_call("GET", "/nope", key=None)[0] == 404)
+    check("wsgi: upload needs the key", wsgi_call("POST", "/api/upload", raw(), f"session={SESSION}&number=1", key=None)[0] == 401)
+    check("wsgi: upload works", wsgi_call("POST", "/api/upload", raw(), f"session={SESSION}&number=1")[0] == 200)
+    check("wsgi: bad session", wsgi_call("POST", "/api/upload", raw(), "session=x&number=1")[0] == 400)
+    check("wsgi: export works under /api", wsgi_call("POST", "/api/export", json.dumps(BODY).encode(), content_type="application/json")[0] == 200)
+    check("wsgi: export is POST only", wsgi_call("GET", "/api/export")[0] == 405)
+    check("wsgi: cleanup refuses strangers", wsgi_call("GET", "/api/cleanup", key=None)[0] == 401)
+    check("wsgi: cleanup accepts the cron secret", wsgi_call("GET", "/api/cleanup", key="cron-secret")[0] == 200)
+    check("wsgi: oversize body", wsgi_call("POST", "/api/export", b"x" * (config.MAX_JSON_BYTES + 1))[0] == 413)
 
 print("\nAll export service checks passed.")

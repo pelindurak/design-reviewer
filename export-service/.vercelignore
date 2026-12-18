@@ -1,7 +1,6 @@
 .venv
 data
 tests
-Dockerfile
-server.py
+local_server.py
 storage_local.py
 .env

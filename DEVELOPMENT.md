@@ -59,13 +59,13 @@ avctl hosting logs
 
 `export-service/` is a small Python service the agent calls to turn a chat into a PDF (for designers) and a zip (`action-list.md` plus `images/`, for coding agents). It only formats what the agent sends. It is not wired to the agent yet.
 
-It runs on **Vercel** (Python functions in `export-service/api/`, files in Vercel Blob) or locally (`server.py`, files on disk). Both call the same code in `service.py`. Vercel limits one request to 4.5 MB, so the agent **uploads each screenshot on its own** and then sends a small JSON request. ReportLab (PDF, with the Vera font it ships, so Turkish and other Latin text works), Pillow and markdown-it-py build the files.
+It runs on **Vercel** (one WSGI app, `export-service/app.py`, files in Vercel Blob) or locally (`local_server.py`, files on disk). Both call the same code in `service.py`. Vercel limits one request to 4.5 MB, so the agent **uploads each screenshot on its own** and then sends a small JSON request. ReportLab (PDF, with the Vera font it ships, so Turkish and other Latin text works), Pillow and markdown-it-py build the files.
 
 ```bash
 cd export-service
 uv venv .venv && uv pip install -r requirements.txt --python .venv/Scripts/python.exe   # .venv/bin/python on macOS / Linux
 .venv/Scripts/python tests/test_export.py        # real HTTP, mockup images, fake Blob, no network
-EXPORT_API_KEY=local-key PUBLIC_BASE_URL=http://127.0.0.1:8080 .venv/Scripts/python server.py
+EXPORT_API_KEY=local-key PUBLIC_BASE_URL=http://127.0.0.1:8080 .venv/Scripts/python local_server.py
 ```
 
 **What the agent sends** (every call has the header `Authorization: Bearer <EXPORT_API_KEY>`):
