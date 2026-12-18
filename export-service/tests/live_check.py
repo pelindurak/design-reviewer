@@ -52,10 +52,23 @@ for number, name in ((1, "01-bad-landing.png"), (2, "03-bad-mobile-signup.png"))
     status, body = call("POST", f"/api/upload?session={session}&number={number}", (MOCKUPS / name).read_bytes(), "image/png")
     step(f"upload screenshot {number}", status == 200, (status, body[:300]))
 
-action_list = "## 1. Make the main button stand out\nUse a solid teal button.\n\n![Screenshot 1](screenshot:1)\n\n## 2. Shorten the form\nCut the fields to three."
+action_list = (
+    "Two screens need work: the landing page (screenshot 1) and the signup form (screenshot 2).\n\n"
+    "## Screenshot 1: Landing page\n\n"
+    "1. **Make the main button stand out**\n"
+    "   - Where: the hero button.\n"
+    "   - Change: solid `#0F766E` fill, white text, 48px tall.\n"
+    "   - Why: it blends into the page.\n\n"
+    "## Screenshot 2: Signup form\n\n"
+    "2. **Shorten the form**\n"
+    "   - Where: the signup fields.\n"
+    "   - Change: keep three fields: name, email, password.\n"
+    "   - Why: a long form loses people.\n\n"
+    "## Brand rules\n\n- Primary button color: #0F766E with white text."
+)
 status, body = call("POST", "/api/export", json.dumps({
     "session": session, "title": "Live check", "action_list": action_list,
-    "reviews": {"1": "Verdict: weak CTA.", "2": "Verdict: form too long."},
+    "reviews": {"1": "**Verdict:** weak CTA.\n\n**What works:** clear headline.", "2": "**Verdict:** form too long."},
 }).encode())
 step("export", status == 200, (status, body[:300]))
 links = json.loads(body)
