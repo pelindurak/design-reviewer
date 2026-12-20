@@ -13,3 +13,10 @@ Read @AGENTS.md, @DEVELOPMENT.md and @fetch-agent/NOTES.md before making changes
 - Never use `avctl hosting refine`: it regenerates the code on Agentverse and may drop local fixes.
 - Keep real keys out of `.env`, since it is uploaded with the code. Use `avctl hosting secret set`.
 - Run `avctl auth status` first. If it says logged out or expired, ask the user to run `avctl auth login`.
+
+## Vercel
+
+- The Vercel CLI (`vercel`) is installed and logged in (team `shippers2`, project `design-reviewer`, production URL `https://design-reviewer-lilac.vercel.app`). Use it to deploy the export service yourself.
+- The project's Root Directory setting is `export-service`, so deploy from the **repo root**, never from `export-service/`: `vercel deploy --prod --yes`. The repo root is linked already (`.vercel/` is git-ignored). Then check `https://design-reviewer-lilac.vercel.app/api/health` returns `{"ok": true}`.
+- Env vars (`EXPORT_API_KEY`, `CRON_SECRET`, the Blob token) are already set on the project. Never print them or put them in files.
+- If `vercel whoami` says logged out, ask the user to run `vercel login`.
