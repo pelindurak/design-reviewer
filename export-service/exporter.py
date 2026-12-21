@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 from PIL import Image, UnidentifiedImageError
 
+import brand
 import config
 import pdf_render
 
@@ -56,6 +57,7 @@ class Export:
     labels: dict[str, str]
     client_id: str
     warnings: list[str] = field(default_factory=list)
+    brand: dict[str, str] = field(default_factory=dict)  # colors and fonts for the PDF
 
 
 def _clean_image(raw: bytes, what: str) -> Picture:
@@ -166,7 +168,16 @@ def parse_request(body, screenshots: dict[int, Picture]) -> Export:
             raise RequestError("A preview's screenshot must be a number or null")
         clean_previews.append({"url": item["url"].strip(), "screenshot": shot})
 
-    return Export(title, action_list, screenshots, reviews, clean_previews, labels, client_id, warnings)
+    given_brand = body.get("brand") or {}
+    if not isinstance(given_brand, dict):
+        raise RequestError("brand must be an object")
+    style = {
+        key: _text(given_brand[key], f"brand.{key}", 40)
+        for key in brand.COLOR_KEYS + brand.FONT_KEYS
+        if given_brand.get(key) is not None
+    }
+
+    return Export(title, action_list, screenshots, reviews, clean_previews, labels, client_id, warnings, style)
 
 
 def _preview_url_ok(url: str) -> bool:
@@ -301,5 +312,6 @@ def build_files(export: Export, fetch=fetch_preview) -> tuple[bytes, bytes]:
     """(pdf bytes, zip bytes) for a validated request."""
     previews = load_previews(export, fetch)
     markdown, files = build_document(export, previews)
-    pdf = pdf_render.render_pdf(markdown, files, export.title)
+    theme = brand.make_theme(export.brand, markdown + export.title, export.warnings)
+    pdf = pdf_render.render_pdf(markdown, files, export.title, theme)
     return pdf, build_zip(markdown, files)

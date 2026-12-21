@@ -10,30 +10,27 @@ The action list is read as a document and laid out as slides:
   - images become picture slides; `###` headings with images and `####` text become
     the screenshot and review slides;
   - anything else becomes columns of text.
-It uses the Vera font that ships with ReportLab, so no font is downloaded; characters
-it lacks are replaced with "?". Wording comes only from the document itself.
+Colors and fonts come from the theme (brand.py): the default uses the Vera font that
+ships with ReportLab; characters the font lacks are replaced with "?". Wording comes only from the document itself.
 """
 import io
-import os
 import re
+from contextvars import ContextVar
 from xml.sax.saxutils import escape
 
-import reportlab
 from markdown_it import MarkdownIt
 from markdown_it.tree import SyntaxTreeNode
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.platypus import Flowable, ListFlowable, ListItem, Paragraph, Preformatted, Spacer, Table, TableStyle, HRFlowable
 
-_FONT_DIR = os.path.join(os.path.dirname(reportlab.__file__), "fonts")
-for _name, _file in (("Vera", "Vera.ttf"), ("Vera-Bold", "VeraBd.ttf"), ("Vera-Italic", "VeraIt.ttf"), ("Vera-BoldItalic", "VeraBI.ttf")):
-    pdfmetrics.registerFont(TTFont(_name, os.path.join(_FONT_DIR, _file)))
-pdfmetrics.registerFontFamily("Vera", normal="Vera", bold="Vera-Bold", italic="Vera-Italic", boldItalic="Vera-BoldItalic")
-_GLYPHS = TTFont("check", os.path.join(_FONT_DIR, "Vera.ttf")).face.charToGlyph
+import brand
+
+# The look of the document being rendered (per thread: requests can run side by side).
+_THEME: ContextVar[brand.Theme] = ContextVar("theme", default=brand.DEFAULT)
 
 # Slide geometry, in points (a 13.33 x 7.5 inch slide).
 SW, SH = 960, 540
@@ -42,21 +39,30 @@ TOP = SH - 96      # top of the content area
 BOT = 68           # bottom of the content area
 CW = SW - 2 * M
 
-PAPER = colors.HexColor("#f4f1ea")
-INK = colors.HexColor("#111214")
-ACCENT = colors.HexColor("#ff4f2b")
-ACCENT_DEEP = colors.HexColor("#e03d1b")
 MUTED = colors.HexColor("#6b685f")
 RULE = colors.HexColor("#d8d3c7")
 CARD = colors.white
 DARK_MUTED = colors.HexColor("#9c988d")
 DARK_RULE = colors.HexColor("#2d2e33")
 
-THEMES = {
-    "light": dict(bg=PAPER, fg=INK, sub=MUTED, line=RULE),
-    "dark": dict(bg=INK, fg=PAPER, sub=DARK_MUTED, line=DARK_RULE),
-    "accent": dict(bg=ACCENT, fg=INK, sub=INK, line=ACCENT_DEEP),
-}
+
+def T() -> brand.Theme:
+    return _THEME.get()
+
+
+def C(name: str):
+    """A color of the current theme."""
+    return colors.HexColor(getattr(T(), name))
+
+
+def themes() -> dict:
+    return {
+        "light": dict(bg=C("paper"), fg=C("ink"), sub=MUTED, line=RULE),
+        "dark": dict(bg=C("ink"), fg=C("paper"), sub=DARK_MUTED, line=DARK_RULE),
+        "accent": dict(bg=C("accent"), fg=C("on_accent"), sub=C("on_accent"), line=C("accent_deep")),
+    }
+
+
 HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 LABELED = re.compile(r"^\s*(?:<[bi]>)*\s*([^:<>]{1,28}?)\s*:\s*(?:</[bi]>)*\s*(.*)$", re.S)
@@ -64,10 +70,15 @@ LABELED = re.compile(r"^\s*(?:<[bi]>)*\s*([^:<>]{1,28}?)\s*:\s*(?:</[bi]>)*\s*(.
 
 def clean(text: str) -> str:
     """Replace characters the font lacks, and control characters."""
-    return "".join(c if (ord(c) in _GLYPHS and c >= " ") or c in "\n\t" else "?" for c in text)
+    glyphs = T().glyphs
+    for symbol, plain in (("→", "->"), ("←", "<-"), ("≥", ">="), ("≤", "<=")):
+        if ord(symbol) not in glyphs:
+            text = text.replace(symbol, plain)
+    return "".join(c if (ord(c) in glyphs and c >= " ") or c in "\n\t" else "?" for c in text)
 
 
-def _pstyle(name, size, leading=None, font="Vera", color=INK, after=6, before=0):
+def _pstyle(name, size, leading=None, font=None, color=None, after=6, before=0):
+    font, color = font or T().regular, color or C("ink")
     return ParagraphStyle(name, fontName=font, fontSize=size, leading=leading or size * 1.45,
                           textColor=color, spaceAfter=after, spaceBefore=before)
 
@@ -76,13 +87,13 @@ def text_styles(size: float) -> dict:
     """Styles for running text, scaled from a base font size."""
     return {
         "body": _pstyle("body", size, size * 1.5, after=size * 0.55),
-        "h1": _pstyle("h1", size * 1.9, size * 2.2, "Vera-Bold", after=size * 0.4, before=size * 0.6),
-        "h2": _pstyle("h2", size * 1.5, size * 1.8, "Vera-Bold", after=size * 0.4, before=size * 0.6),
-        "h3": _pstyle("h3", size * 1.2, size * 1.5, "Vera-Bold", after=size * 0.3, before=size * 0.5),
-        "h4": _pstyle("h4", size, size * 1.4, "Vera-Bold", MUTED, after=size * 0.3, before=size * 0.4),
-        "quote": _pstyle("quote", size, size * 1.5, "Vera-Italic", MUTED),
+        "h1": _pstyle("h1", size * 1.9, size * 2.2, T().bold, after=size * 0.4, before=size * 0.6),
+        "h2": _pstyle("h2", size * 1.5, size * 1.8, T().bold, after=size * 0.4, before=size * 0.6),
+        "h3": _pstyle("h3", size * 1.2, size * 1.5, T().bold, after=size * 0.3, before=size * 0.5),
+        "h4": _pstyle("h4", size, size * 1.4, T().bold, MUTED, after=size * 0.3, before=size * 0.4),
+        "quote": _pstyle("quote", size, size * 1.5, T().italic, MUTED),
         "cell": _pstyle("cell", size * 0.85, size * 1.2, after=0),
-        "code": ParagraphStyle("code", fontName="Courier", fontSize=size * 0.8, leading=size, textColor=INK,
+        "code": ParagraphStyle("code", fontName="Courier", fontSize=size * 0.8, leading=size, textColor=C("ink"),
                                backColor=colors.HexColor("#ebe7dd"), borderPadding=4, spaceAfter=size * 0.6),
     }
 
@@ -112,7 +123,7 @@ def _inline(node: SyntaxTreeNode) -> list:
             href = n.attrs.get("href", "")
             ok = re.match(r"(https?://|mailto:)", href, re.I)
             if ok:
-                buf.append(f'<a href="{escape(href, {chr(34): "&quot;"})}" color="#c2410c"><u>')
+                buf.append(f'<a href="{escape(href, {chr(34): "&quot;"})}" color="{T().link}"><u>')
             for c in n.children:
                 walk(c)
             if ok:
@@ -160,6 +171,8 @@ def _hexes(text: str) -> list[str]:
 
 def _color(hex_code: str):
     try:
+        if len(hex_code) == 4:  # "#333": ReportLab would read it as a number, not as shorthand
+            hex_code = "#" + "".join(c * 2 for c in hex_code[1:])
         return colors.HexColor(hex_code)
     except (ValueError, TypeError):
         return None
@@ -188,7 +201,7 @@ class Swatches(Flowable):
             c.setLineWidth(0.6)
             c.roundRect(x, 20, 64, 36, 5, stroke=1, fill=1)
             c.setFillColor(MUTED)
-            c.setFont("Vera", 7.5)
+            c.setFont(T().regular, 7.5)
             c.drawString(x, 6, h.upper())
 
     def getSpaceAfter(self):
@@ -207,7 +220,7 @@ class Card(Flowable):
         super().__init__()
         self.label = clean(label).upper()
         self.emphasized = emphasized
-        style = _pstyle("card", size, size * 1.45, "Vera-Bold" if emphasized else "Vera", INK if emphasized else colors.HexColor("#3d3b36"), after=0)
+        style = _pstyle("card", size, size * 1.45, T().bold if emphasized else T().regular, C("ink") if emphasized else colors.HexColor("#3d3b36"), after=0)
         self.para = Paragraph(markup or " ", style)
 
     def wrap(self, w, h):
@@ -226,7 +239,7 @@ class Card(Flowable):
             c.setStrokeColor(RULE)
             c.setLineWidth(0.6)
             c.roundRect(0, 0, self.width, self.height, 6, stroke=1, fill=1)
-            c.setFillColor(ACCENT)
+            c.setFillColor(C("accent"))
             c.rect(0, 0, 5, self.height, stroke=0, fill=1)
         else:
             c.setStrokeColor(RULE)
@@ -234,7 +247,7 @@ class Card(Flowable):
             c.line(0, self.height, self.width, self.height)
         if self.label:
             c.setFillColor(MUTED)
-            spaced(c, x, self.height - self.PAD - 8, self.label, "Vera-Bold", 7.5, 1.3)
+            spaced(c, x, self.height - self.PAD - 8, self.label, T().bold, 7.5, 1.3)
         self.para.drawOn(c, x, self.PAD)
 
     def getSpaceAfter(self):
@@ -258,7 +271,7 @@ class Slide:
         self.ops.append(lambda c, f=flow, x=x, y=y_top - h: f.drawOn(c, x, y))
 
     def draw(self, c, number: int, total: int, title: str):
-        t = THEMES[self.kind]
+        t = themes()[self.kind]
         c.setFillColor(t["bg"])
         c.rect(0, 0, SW, SH, stroke=0, fill=1)
         for fn in self.ops:
@@ -270,11 +283,11 @@ class Slide:
         c.line(M, SH - 60, SW - M, SH - 60)
         c.line(M, 50, SW - M, 50)
         c.setFillColor(t["fg"])
-        spaced(c, M, SH - 46, clean(self.label).upper()[:80], "Vera-Bold", 7.5, 1.4)
+        spaced(c, M, SH - 46, clean(self.label).upper()[:80], T().bold, 7.5, 1.4)
         c.setFillColor(t["sub"])
-        spaced(c, SW - M, SH - 46, "DESIGN REVIEWER", "Vera-Bold", 7.5, 1.4, right=True)
-        spaced(c, M, 31, clean(title)[:90], "Vera", 7.5, 0.4)
-        spaced(c, SW - M, 31, f"{number:02d} / {total:02d}", "Vera", 7.5, 0.4, right=True)
+        spaced(c, SW - M, SH - 46, "DESIGN REVIEWER", T().bold, 7.5, 1.4, right=True)
+        spaced(c, M, 31, clean(title)[:90], T().regular, 7.5, 0.4)
+        spaced(c, SW - M, 31, f"{number:02d} / {total:02d}", T().regular, 7.5, 0.4, right=True)
 
 
 def _fit_image(data: bytes, max_w: float, max_h: float):
@@ -388,7 +401,7 @@ class Renderer:
             return self._paragraph(node.children[0])
         if t in ("bullet_list", "ordered_list"):
             items = [ListItem(self.blocks(li.children) or [Spacer(1, 1)]) for li in node.children]
-            kwargs = dict(bulletFontName="Vera", bulletFontSize=self.size * 0.9, leftIndent=22, bulletDedent=20)
+            kwargs = dict(bulletFontName=T().regular, bulletFontSize=self.size * 0.9, leftIndent=22, bulletDedent=20)
             if t == "ordered_list":
                 start = int((node.attrs or {}).get("start", 1))
                 return [ListFlowable(items, bulletType="1", start=start, bulletFormat="%s.", **kwargs), Spacer(1, 4)]
@@ -405,7 +418,7 @@ class Renderer:
                 if isinstance(f, Paragraph):
                     f.style = self.s["quote"]
             table = Table([[inner]], colWidths=[380])
-            table.setStyle(TableStyle([("LINEBEFORE", (0, 0), (0, -1), 2, ACCENT), ("LEFTPADDING", (0, 0), (-1, -1), 10)]))
+            table.setStyle(TableStyle([("LINEBEFORE", (0, 0), (0, -1), 2, C("accent")), ("LEFTPADDING", (0, 0), (-1, -1), 10)]))
             return [table, Spacer(1, 6)]
         if t == "hr":
             return [HRFlowable(width="100%", color=RULE, spaceBefore=6, spaceAfter=8)]
@@ -455,22 +468,22 @@ class Deck:
     def cover(self, title: str, date: str):
         s = Slide(kind="dark", chrome=False)
         size = 58 if len(title) <= 22 else 44 if len(title) <= 50 else 34
-        para = Paragraph(escape(clean(title)), _pstyle("cover", size, size * 1.08, "Vera-Bold", PAPER, after=0))
+        para = Paragraph(escape(clean(title)), _pstyle("cover", size, size * 1.08, T().bold, C("paper"), after=0))
         _, h = _wrap(para, 660, 1e6)
 
         def art(c):
-            c.setFillColor(ACCENT)
+            c.setFillColor(C("cover_accent"))
             c.circle(SW - 70, SH - 40, 250, stroke=0, fill=1)
-            c.setFillColor(INK)
+            c.setFillColor(C("ink"))
             c.circle(SW - 70, SH - 40, 150, stroke=0, fill=1)
-            c.setFillColor(PAPER)
+            c.setFillColor(C("paper"))
             c.circle(SW - 70, SH - 40, 58, stroke=0, fill=1)
-            c.setFillColor(ACCENT)
+            c.setFillColor(C("cover_accent"))
             c.rect(M, 170 + h + 34, 46, 5, stroke=0, fill=1)
             c.setFillColor(DARK_MUTED)
-            spaced(c, M, 170 + h + 54, "DESIGN REVIEWER", "Vera-Bold", 8, 1.6)
+            spaced(c, M, 170 + h + 54, "DESIGN REVIEWER", T().bold, 8, 1.6)
             if date:
-                spaced(c, M, 90, clean(date), "Vera-Bold", 8, 1.6)
+                spaced(c, M, 90, clean(date), T().bold, 8, 1.6)
 
         s.op(art)
         s.place(para, M, 170 + h, h)
@@ -480,15 +493,15 @@ class Deck:
         self.section_count += 1
         s = Slide(kind="accent", chrome=False)
         size = 46 if len(title) <= 40 else 34
-        para = Paragraph(escape(clean(title)), _pstyle("div", size, size * 1.1, "Vera-Bold", INK, after=0))
+        para = Paragraph(escape(clean(title)), _pstyle("div", size, size * 1.1, T().bold, C("on_accent"), after=0))
         _, h = _wrap(para, 720, 1e6)
         number = f"{self.section_count:02d}"
 
         def art(c):
-            c.setFillColor(ACCENT_DEEP)
-            c.setFont("Vera-Bold", 230)
+            c.setFillColor(C("accent_deep"))
+            c.setFont(T().bold, 230)
             c.drawRightString(SW - M + 10, SH - 250, number)
-            c.setFillColor(INK)
+            c.setFillColor(C("on_accent"))
             c.rect(M, 150 + h + 24, 46, 5, stroke=0, fill=1)
 
         s.op(art)
@@ -508,7 +521,7 @@ class Deck:
         number = f"{self.action_count:02d}"
         title_plain = re.sub(r"<[^>]+>", "", title_markup)
         tsize = 28 if len(title_plain) <= 40 else 23 if len(title_plain) <= 75 else 19
-        tpara = Paragraph(title_markup or " ", _pstyle("at", tsize, tsize * 1.18, "Vera-Bold", INK, after=0))
+        tpara = Paragraph(title_markup or " ", _pstyle("at", tsize, tsize * 1.18, T().bold, C("ink"), after=0))
         _, th = _wrap(tpara, 290, 1e6)
         all_text = " ".join(re.sub(r"<[^>]+>", " ", v) for _, v in rows) + " " + " ".join(extra)
         hexes = _hexes(all_text)
@@ -536,8 +549,8 @@ class Deck:
             s = Slide(label)
 
             def art(c):
-                c.setFillColor(ACCENT)
-                c.setFont("Vera-Bold", 92)
+                c.setFillColor(C("accent_text"))
+                c.setFont(T().bold, 92)
                 c.drawString(M - 4, TOP - 70, number)
                 c.setStrokeColor(RULE)
                 c.setLineWidth(0.6)
@@ -570,7 +583,7 @@ class Deck:
             hexes = _hexes(re.sub(r"<[^>]+>", " ", markup))
             has_swatch = bool(_color(hexes[0])) if hexes else False
             left = 92 if has_swatch else 24
-            para = Paragraph(markup or " ", _pstyle("cg", size, size * 1.45, "Vera", INK, after=0))
+            para = Paragraph(markup or " ", _pstyle("cg", size, size * 1.45, after=0))
             _, ph = _wrap(para, cw - left - 20, 1e6)
             h = max(92, ph + 36)
             if col == 0 and y - max(row_h, h) < BOT:
@@ -593,10 +606,10 @@ class Deck:
                     c.setStrokeColor(RULE)
                     c.roundRect(x + 16, y0 - h + 24, 56, 46, 5, stroke=1, fill=1)
                     c.setFillColor(MUTED)
-                    c.setFont("Vera", 7.5)
+                    c.setFont(T().regular, 7.5)
                     c.drawString(x + 16, y0 - h + 10, hexes[0].upper())
                 else:
-                    c.setFillColor(ACCENT)
+                    c.setFillColor(C("accent"))
                     c.rect(x, y0 - h, 5, h, stroke=0, fill=1)
                 para.drawOn(c, x + left, y0 - h + (h - ph) / 2)
 
@@ -640,7 +653,7 @@ class Deck:
                 c.rect(ox, top - h, w, h, stroke=1, fill=0)
                 if caption and n > 1:
                     c.setFillColor(MUTED)
-                    spaced(c, ox, top - h - 18, clean(caption).upper()[:50], "Vera-Bold", 7.5, 1.2)
+                    spaced(c, ox, top - h - 18, clean(caption).upper()[:50], T().bold, 7.5, 1.2)
 
             s.op(draw)
             x += cell_w + gap
@@ -772,16 +785,20 @@ def build_deck(markdown: str, images: dict[str, bytes], title: str) -> Deck:
     return deck
 
 
-def render_pdf(markdown: str, images: dict[str, bytes], title: str) -> bytes:
+def render_pdf(markdown: str, images: dict[str, bytes], title: str, theme: brand.Theme = brand.DEFAULT) -> bytes:
     """Build the PDF. images maps the Markdown's image paths to their bytes."""
-    deck = build_deck(markdown, images, title)
-    out = io.BytesIO()
-    c = pdfcanvas.Canvas(out, pagesize=(SW, SH))
-    c.setTitle(clean(title))
-    c.setAuthor("Design Reviewer")
-    total = len(deck.slides)
-    for n, slide in enumerate(deck.slides, 1):
-        slide.draw(c, n, total, deck.title)
-        c.showPage()
-    c.save()
-    return out.getvalue()
+    token = _THEME.set(theme)
+    try:
+        deck = build_deck(markdown, images, title)
+        out = io.BytesIO()
+        c = pdfcanvas.Canvas(out, pagesize=(SW, SH))
+        c.setTitle(clean(title))
+        c.setAuthor("Design Reviewer")
+        total = len(deck.slides)
+        for n, slide in enumerate(deck.slides, 1):
+            slide.draw(c, n, total, deck.title)
+            c.showPage()
+        c.save()
+        return out.getvalue()
+    finally:
+        _THEME.reset(token)

@@ -138,7 +138,7 @@ long_list = "Intro paragraph. " * 40 + "\n\n## Section\n\n" + "\n".join(
 stress = pdf_render.render_pdf("# Big\n\n2026-12-18\n\n" + long_list + "\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```\n", {}, "Big")
 check("long and odd content still makes a deck", stress[:5] == b"%PDF-" and stress.count(b"/Type /Page\n") > 30, stress.count(b"/Type /Page\n"))
 check("empty and odd markdown does not crash", pdf_render.render_pdf("", {}, "x")[:5] == b"%PDF-" and pdf_render.render_pdf("just text", {}, "x")[:5] == b"%PDF-")
-check("font covers Turkish, unknown glyphs become '?'", pdf_render.clean("şğıİ → ✓") == "şğıİ ? ?")
+check("font covers Turkish, unknown glyphs become '?'", pdf_render.clean("şğıİ → ✓") == "şğıİ -> ?")
 
 jpeg = io.BytesIO()
 exporter.Image.open(MOCKUPS / "06-good-mobile-home.png").convert("RGB").save(jpeg, "JPEG")

@@ -67,6 +67,7 @@ It runs on **Vercel** (one WSGI app, `export-service/app.py`, files in Vercel Bl
 ```bash
 cd export-service
 uv venv .venv && uv pip install -r requirements.txt --python .venv/Scripts/python.exe   # .venv/bin/python on macOS / Linux
+.venv/Scripts/python tests/test_brand.py         # brand colors and fonts, no network
 .venv/Scripts/python tests/test_export.py        # real HTTP, mockup images, fake Blob, no network
 EXPORT_API_KEY=local-key PUBLIC_BASE_URL=http://127.0.0.1:8080 .venv/Scripts/python local_server.py
 ```
@@ -85,10 +86,12 @@ EXPORT_API_KEY=local-key PUBLIC_BASE_URL=http://127.0.0.1:8080 .venv/Scripts/pyt
   "reviews": {"1": "review text saved for screenshot 1"},
   "previews": [{"url": "https://<store>.public.blob.vercel-storage.com/out/previews/...", "screenshot": 1}],
   "labels": {"screenshots": "Screenshots", "screenshot": "Screenshot", "preview": "Preview", "review": "Review"},
-  "client_id": "hashed sender, for the per-user limit"
+  "client_id": "hashed sender, for the per-user limit",
+  "brand": {"primary": "#0F766E", "text": "#111214", "background": "#ffffff", "heading_font": "Inter", "body_font": "Inter"}
 }
 ```
 
+- `brand` styles the PDF with the user's brand; every key is optional ([`export-service/brand.py`](export-service/brand.py)). Colors are hex codes; shades are adjusted so text stays readable, and only a light background and dark text are used. Fonts are Google Fonts family names, downloaded from Google Fonts; one that isn't there, or lacks letters the document needs, falls back to Vera with a warning. The agent has the export model read these from the saved brand rules (a `BRAND:` line it strips from the list).
 - Only `action_list` is required. `labels` lets the agent translate the few headings the service adds; they default to English.
 - `screenshot:N` is screenshot number N; `preview:K` is the K-th item of `previews` (1-based). Screenshots and previews not placed in the list are added after it with their review, so nothing the agent sends is lost.
 - Previews hosted by this service (the url returned by `/api/preview`: https, host ending `.public.blob.vercel-storage.com`, or the `PUBLIC_BASE_URL` host on local runs; no login in the link, no redirects, 8 MB cap) are copied into the files at export time. A preview that can't be copied stays a link and adds a warning.

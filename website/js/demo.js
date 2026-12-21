@@ -116,12 +116,14 @@
       const followDone = st.done.has("follow");
       if (st.attached) list.push({ t: "Send for review", primary: true, act: () => send() });
       if (st.exportAsked) list.push({ t: "Yes, export it", primary: true });
+      else list.push({ t: "Export this for my designer", primary: followDone && !st.done.has("export") });
       let first = true;
       s.chips.forEach(c => { if (!st.used.has(s.id + c)) { list.push({ t: c, key: s.id + c, primary: !followDone && first }); first = false; } });
-      if (!st.exportAsked && !st.done.has("export")) list.push({ t: "Export this for my designer", primary: followDone });
       if (!st.brand) list.push({ t: "Brand rules: " + D.brandRules, brandChip: true });
       if (!st.attached) list.push({ t: "Review another sample", act: openPicker });
     }
+    // Export is a main feature: offer it in every state, near the front so phones show it.
+    if (!st.reviewed) list.splice(1, 0, { t: "Export this for my designer" });
     let seen = false;
     list.forEach(c => { if (c.primary) { if (seen) c.primary = false; seen = true; } });
     chips.innerHTML = "";
@@ -209,7 +211,7 @@
 
   async function ownUpload() {
     await wait(400);
-    note(`${DR.esc(R.upload)} Your file stayed in your browser and wasn't uploaded. <a data-agentverse target="_blank" rel="noopener" href="${D.agentverseUrl}">Open the real agent ↗</a>`);
+    note(`${DR.esc(R.upload)} Your file stayed in your browser and wasn't uploaded. <a target="_blank" rel="noopener" href="${D.asiOneUrl}">Open the real agent ↗</a>`);
   }
 
   async function route(text) {
@@ -248,7 +250,7 @@
   function openPickerSoon() { setTimeout(() => { if (!st.attached) openPicker(); }, reduceMotion ? 0 : 600); }
 
   function fallback() {
-    note(`${DR.esc(R.fallback)} <a target="_blank" rel="noopener" href="${D.agentverseUrl}">Open the real agent ↗</a>`);
+    note(`${DR.esc(R.fallback)} <a target="_blank" rel="noopener" href="${D.asiOneUrl}">Open the real agent ↗</a>`);
     return Promise.resolve();
   }
 
@@ -259,11 +261,12 @@
     st.busy = true; renderChips();
     await think(["Collecting your screenshots and reviews…", "Writing the action list…", "Packing the files…"], 2600);
     const el = agentMsg(DR.md(R.exportReady));
+    const styled = st.brand ? "-brand" : "";
     const links = document.createElement("div");
     links.className = "file-links";
     links.innerHTML = `
-      <a class="file-link" href="assets/exports/${s.id}-action-list.pdf" target="_blank" rel="noopener"><span class="ext">PDF</span><span>Action list for designers<small>${s.id}-action-list.pdf</small></span></a>
-      <a class="file-link" href="assets/exports/${s.id}-for-coding-agents.zip" download><span class="ext zip">ZIP</span><span>For coding agents<small>Markdown + screenshot</small></span></a>`;
+      <a class="file-link" href="assets/exports/${s.id}-action-list${styled}.pdf" target="_blank" rel="noopener"><span class="ext">PDF</span><span>Action list for designers<small>${s.id}-action-list${styled}.pdf</small></span></a>
+      <a class="file-link" href="assets/exports/${s.id}-for-coding-agents${styled}.zip" download><span class="ext zip">ZIP</span><span>For coding agents<small>Markdown + screenshot</small></span></a>`;
     el.querySelector(".body").appendChild(links);
     note("These are sample files built from this demo's review. The real export is generated from your own chat.");
     markDone("export");
@@ -294,6 +297,7 @@
   $("new-chat").addEventListener("click", reset);
 
   document.querySelectorAll("[data-agentverse]").forEach(a => a.href = D.agentverseUrl);
+  document.querySelectorAll("[data-asi-one]").forEach(a => a.href = D.asiOneUrl);
   const a = D.agentAddress;
   document.querySelector("[data-address-short]").textContent = `Agent · ${a.slice(0, 10)}…${a.slice(-6)}`;
 

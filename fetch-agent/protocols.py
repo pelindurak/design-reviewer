@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 import time
 from collections import OrderedDict, deque
@@ -575,6 +576,27 @@ Format, in plain markdown, in this order:
 - End with a "## Brand rules" section only if brand rules are saved, listing exactly those rules and nothing else. Colors a review suggested are not brand rules.
 No ACTION line. Reply in the user's language."""
 
+# The PDF is styled with the user's brand; the model reads it out of their free-text rules.
+BRAND_STYLE_PROMPT = """Brand rules are saved, so put one extra line before everything else:
+BRAND: {"primary": "#RRGGBB", "text": "#RRGGBB", "background": "#RRGGBB", "heading_font": "Name", "body_font": "Name"}
+Fill it only from the saved brand rules, never from the reviews. Leave out every key the rules don't give. Write a named color as its hex code and a font as its plain family name."""
+BRAND_LINE = re.compile(r"^[ \t*_`>]*BRAND[ \t*_]*:[ \t*_`]*(\{.*?\})[ \t*_`]*$\n?", re.M | re.I)
+BRAND_KEYS = ("primary", "text", "background", "heading_font", "body_font")
+
+
+def split_brand(output: str) -> tuple[dict, str]:
+    """(brand style, the text without the BRAND line)."""
+    style: dict = {}
+    match = BRAND_LINE.search(output)
+    if match:
+        try:
+            given = json.loads(match.group(1))
+        except ValueError:
+            given = None
+        if isinstance(given, dict):
+            style = {k: given[k].strip()[:40] for k in BRAND_KEYS if isinstance(given.get(k), str) and given[k].strip()}
+    return style, BRAND_LINE.sub("", output).strip()
+
 # Image placements the service doesn't know about are removed; the service adds any
 # screenshot the list doesn't place after the list.
 
@@ -611,11 +633,13 @@ async def build_export(ctx: Context, sender: str, title: str) -> str:
         call_model,
         ctx,
         [{"role": "system", "content": system},
-         {"role": "user", "content": export_request_text(ctx, sender, shots)}],
+         {"role": "user", "content": export_request_text(ctx, sender, shots)
+          + (f"\n\n{BRAND_STYLE_PROMPT}" if rules else "")}],
         max_tokens=EXPORT_MAX_TOKENS,
         timeout=EXPORT_MODEL_TIMEOUT_SECONDS,
     )
-    _, _, action_list = split_action(output.replace("\r\n", "\n"))
+    style, output = split_brand(output.replace("\r\n", "\n"))
+    _, _, action_list = split_action(output)
     if not action_list:
         raise export_client.ExportError("the model wrote no action list")
 
@@ -646,6 +670,8 @@ async def build_export(ctx: Context, sender: str, title: str) -> str:
         "reviews": {str(k): str(v) for k, v in reviews.items()},
         "client_id": export_client.client_id(sender),
     }
+    if rules and style:
+        payload["brand"] = style
     result = await asyncio.to_thread(export_client.request_export, EXPORT_SERVICE_URL, EXPORT_API_KEY, payload)
     text = (
         "Your export is ready:\n\n"

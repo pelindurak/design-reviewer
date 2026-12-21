@@ -30,7 +30,7 @@ All reviews and replies live in `_build/content.py`. After editing, regenerate t
 
 ```
 python website/_build/content.py website
-python website/_build/exports.py website   # needs Playwright and Chrome
+export-service/.venv/Scripts/python website/_build/exports.py website   # the real renderer; needs network for the brand font
 ```
 
 ## Files
