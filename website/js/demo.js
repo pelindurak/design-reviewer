@@ -122,8 +122,6 @@
       if (!st.brand) list.push({ t: "Brand rules: " + D.brandRules, brandChip: true });
       if (!st.attached) list.push({ t: "Review another sample", act: openPicker });
     }
-    // Export is a main feature: offer it in every state, near the front so phones show it.
-    if (!st.reviewed) list.splice(1, 0, { t: "Export this for my designer" });
     let seen = false;
     list.forEach(c => { if (c.primary) { if (seen) c.primary = false; seen = true; } });
     chips.innerHTML = "";
