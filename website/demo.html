@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Try Design Reviewer: simulated chat demo</title>
+  <meta name="description" content="Walk through a full Design Reviewer chat with sample screenshots.">
+  <link rel="icon" href="assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/demo.css">
+</head>
+<body class="demo">
+  <div class="demo-bar">
+    <a class="back" href="index.html"><img src="assets/avatar.png" alt=""> Design Reviewer</a>
+    <div class="notice"><b>Simulated demo</b><span>Replies are pre-written in the real agent's format so you can try the flow.</span></div>
+    <div class="actions">
+      <button class="btn btn-ghost" type="button" id="restart">Restart</button>
+      <a class="btn btn-primary hide-sm" data-agentverse href="#" target="_blank" rel="noopener">Try the real agent ↗</a>
+    </div>
+  </div>
+
+  <div class="app">
+    <aside class="side" aria-label="Chats and demo steps">
+      <div class="app-label">ASI:One-style chat</div>
+      <button class="btn btn-outline btn-sm new-chat" type="button" id="new-chat">＋ New chat</button>
+      <div>
+        <h2>Chats</h2>
+        <div class="chat-item"><img src="assets/avatar.png" alt=""><div>Design Reviewer<small>Agent on Agentverse</small></div></div>
+      </div>
+      <div>
+        <h2>Demo steps</h2>
+        <ol class="steps-list" id="steps"></ol>
+      </div>
+      <p class="fine">Nothing you do here is sent anywhere.</p>
+    </aside>
+
+    <main class="chat" id="main">
+      <header class="chat-head">
+        <img src="assets/avatar.png" alt="">
+        <div>
+          <div class="name">Design Reviewer</div>
+          <div class="addr-sm" data-address-short></div>
+        </div>
+        <div class="spacer"></div>
+        <a class="profile" data-agentverse href="#" target="_blank" rel="noopener">Agentverse profile ↗</a>
+      </header>
+      <div class="mobile-step" id="mobile-step" aria-live="polite"></div>
+
+      <div class="msgs" id="msgs">
+        <div class="msgs-inner" id="thread" aria-live="polite"></div>
+      </div>
+
+      <div class="suggest" id="chips" aria-label="Suggested replies"></div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <div class="composer-box">
+          <div class="attached" id="attached">
+            <img alt="" id="attached-img"><span id="attached-name"></span>
+            <button type="button" id="attached-remove" aria-label="Remove screenshot">×</button>
+          </div>
+          <div class="composer-row">
+            <button class="icon-btn" type="button" id="attach" aria-label="Attach a screenshot" title="Attach a screenshot">📎</button>
+            <label class="sr-only" for="input">Message</label>
+            <textarea id="input" rows="1" placeholder="Attach a screenshot, add a note, or ask a question"></textarea>
+            <button class="icon-btn send-btn" type="submit" id="send" aria-label="Send">➤</button>
+          </div>
+        </div>
+        <p class="hint">Enter to send · Shift+Enter for a new line</p>
+      </form>
+    </main>
+  </div>
+
+  <dialog class="picker" id="picker" aria-labelledby="picker-title">
+    <button class="icon-btn close" type="button" id="picker-close" aria-label="Close">×</button>
+    <h2 id="picker-title">Attach a screenshot</h2>
+    <p>Pick a sample screen to see the full review flow.</p>
+    <div class="samples" id="picker-samples"></div>
+    <div class="own">
+      <span>Have your own screenshot? Real reviews of your screens happen in ASI:One.</span>
+      <label class="btn btn-outline btn-sm" for="own-file">Choose a file</label>
+      <input class="sr-only" type="file" id="own-file" accept="image/png,image/jpeg">
+    </div>
+  </dialog>
+
+  <script src="js/data.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/demo.js"></script>
+</body>
+</html>

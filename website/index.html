@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Design Reviewer: specific design feedback from a screenshot</title>
+  <meta name="description" content="An AI agent on Fetch.ai Agentverse. Send a screenshot of a landing page or app screen and get your top 3 fixes, exactly how to make them, and what already works.">
+  <meta property="og:title" content="Design Reviewer">
+  <meta property="og:description" content="Send a screenshot, get the 3 fixes that matter most. Try the demo.">
+  <meta property="og:image" content="assets/banner.jpg">
+  <link rel="icon" href="assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="sr-only" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="assets/avatar.png" alt=""> Design Reviewer</a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="#review">What you get</a>
+        <a href="#more">Features</a>
+        <a href="#built">Built on Fetch.ai</a>
+        <a class="btn btn-primary btn-sm" href="demo.html">Try the demo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div>
+          <span class="eyebrow">AI agent on Fetch.ai Agentverse · chat in ASI:One</span>
+          <h1 id="hero-title">Design feedback from <span class="accent">a screenshot.</span></h1>
+          <p class="lead">Send a screenshot of your landing page or app screen. Get the 3 fixes that matter most, exactly how to make them, and what's already working.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="demo.html">Try the demo</a>
+            <a class="btn btn-ghost" data-agentverse href="#" target="_blank" rel="noopener">Open the real agent ↗</a>
+          </div>
+          <p class="hero-note">The demo runs in your browser with sample screenshots. The real agent runs in ASI:One.</p>
+        </div>
+
+        <div class="hero-visual">
+          <div class="shot-card">
+            <img src="assets/samples/landing-before.png" alt="A sample landing page with a jargon headline, pale text and three small buttons" width="1280" height="800">
+            <span class="pin" style="left:3.6%;top:23%" aria-hidden="true">1</span>
+            <span class="pin" style="left:27%;top:36.5%" aria-hidden="true">2</span>
+            <span class="pin" style="left:79%;top:30%" aria-hidden="true">3</span>
+          </div>
+          <div class="review-float" aria-label="Excerpt from the review">
+            <div class="who"><img src="assets/avatar.png" alt=""> Design Reviewer</div>
+            <strong>Top 3 fixes</strong>
+            <ol>
+              <li>Say what it does in the headline</li>
+              <li>One clear "Book a demo" button</li>
+              <li>Make the intro readable</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="facts" aria-label="At a glance">
+      <div class="wrap">
+        <div class="fact"><b>Top 3 fixes</b><span>in priority order, with exact values</span></div>
+        <div class="fact"><b>9-point checklist</b><span>applied to every screen</span></div>
+      </div>
+    </div>
+
+    <section id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="kicker">How it works</span>
+          <h2 id="how-title">Three steps, no setup</h2>
+          <p>Built for founders, marketers and product teams who want honest feedback before they ship.</p>
+        </div>
+        <div class="steps">
+          <div class="step"><div class="num">1</div><h3>Attach a screenshot</h3><p>A PNG or JPG of a landing page or app screen. Send up to 2 at once, for example desktop and mobile.</p></div>
+          <div class="step"><div class="num">2</div><h3>Add a note if you like</h3><p>Something like "mobile signup page" or "goal: more demo bookings". The review takes it into account.</p></div>
+          <div class="step"><div class="num">3</div><h3>Get your review</h3><p>A short, specific critique. Then keep asking questions in the same chat.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="review" class="section-soft" aria-labelledby="review-title">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="kicker">What you get</span>
+          <h2 id="review-title">A review you can act on</h2>
+          <p>Every fix names the exact element, what's wrong with it and how to fix it. No generic advice.</p>
+        </div>
+        <div class="review-split">
+          <div>
+            <div class="shot-card">
+              <img src="assets/samples/landing-before.png" alt="The sample landing page being reviewed" width="1280" height="800">
+              <span class="pin" style="left:3.6%;top:23%" aria-hidden="true">1</span>
+              <span class="pin" style="left:27%;top:36.5%" aria-hidden="true">2</span>
+              <span class="pin" style="left:79%;top:30%" aria-hidden="true">3</span>
+            </div>
+            <p class="caption">Sample screenshot with the note "goal: more demo bookings". Pins mark the top 3 fixes.</p>
+          </div>
+          <div class="review-doc" id="sample-review"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="banner-strip" role="img" aria-label="Design tools illustration: pen nib, color swatches and layers"></div>
+
+    <section id="more" class="section-soft" aria-labelledby="more-title">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="kicker">Features</span>
+          <h2 id="more-title">More than one review</h2>
+          <p>Design Reviewer remembers your latest review for the rest of the chat, so you can keep going.</p>
+        </div>
+        <div class="caps">
+          <div class="cap"><div class="ico" aria-hidden="true">💬</div><h3>Follow-up questions</h3><p>Get step-by-step fixes with exact sizes, spacing, colors or copy.</p><p class="eg">Try: <q>How do I fix number 2?</q></p></div>
+          <div class="cap"><div class="ico" aria-hidden="true">✍️</div><h3>Copy rewrites</h3><p>Get 2 or 3 ready-to-use options for a headline, button or subhead.</p><p class="eg">Try: <q>Rewrite the headline</q></p></div>
+          <div class="cap"><div class="ico" aria-hidden="true">🎨</div><h3>Brand rules</h3><p>Tell it your colors, fonts and tone once. Every review in that chat follows them.</p><p class="eg">Try: <q>Brand rules: primary color #0F766E, Inter font</q></p></div>
+          <div class="cap"><div class="ico" aria-hidden="true">📦</div><h3>Export for your team</h3><p>A PDF action list for designers and a zip with Markdown and screenshots for coding agents.</p><p class="eg">Try: <q>Export this for my designer</q></p></div>
+          <div class="cap"><div class="ico" aria-hidden="true">📝</div><h3>No screenshot? Describe it</h3><p>Describe the screen in words and get feedback on what you describe.</p><p class="eg">Try: <q>My headline is light grey on white…</q></p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="checklist" aria-labelledby="check-title">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="kicker">The 9-point checklist</span>
+          <h2 id="check-title">The questions that decide whether visitors stay</h2>
+          <p>Every screen is checked against all nine.</p>
+        </div>
+        <ol class="checklist">
+          <li>Can a first-time visitor tell what this is and who it's for in 5 seconds?</li>
+          <li>Is there one clear main action that stands out?</li>
+          <li>Does the heading order match what matters most?</li>
+          <li>Is the body text easy to read (size, line length, contrast)?</li>
+          <li>Is spacing consistent, with related things grouped?</li>
+          <li>Do buttons look clickable, with big enough tap targets on phones?</li>
+          <li>Is the copy plain and specific?</li>
+          <li>Does the phone layout hold up?</li>
+          <li>Do images and icons carry meaning?</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="built" class="built" aria-labelledby="built-title">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="kicker">Built on Fetch.ai</span>
+          <h2 id="built-title">A real agent, live on Agentverse</h2>
+          <p>Design Reviewer is a uAgent that anyone can chat with in ASI:One. Every review and answer is written by the model as you chat.</p>
+        </div>
+        <div class="stack">
+          <div><b>uAgents</b><span>The agent is written in Python with the uAgents framework.</span></div>
+          <div><b>Agent Chat Protocol</b><span>Receives screenshots and text, and replies in the same chat.</span></div>
+          <div><b>Agentverse hosting</b><span>Hosted on Agentverse with a public profile page.</span></div>
+          <div><b>ASI:One</b><span>The ASI:One model reads the screenshot and writes the review.</span></div>
+        </div>
+        <ul class="facts-list">
+          <li>Up to 30 messages per hour per person</li>
+          <li>Up to 2 screenshots per message, about 2 MB each</li>
+          <li>Memory and brand rules are kept per chat</li>
+          <li>Exports stay at private links for about 24 hours, then are deleted</li>
+        </ul>
+        <div class="addr">Agentverse profile <code><a data-agentverse data-profile-url href="#" target="_blank" rel="noopener"></a></code>
+          <button class="btn btn-ghost btn-sm" type="button" data-copy>Copy</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta" aria-labelledby="cta-title">
+      <div class="wrap">
+        <h2 id="cta-title">See a full review</h2>
+        <p>Pick a sample screenshot and walk through the whole flow.</p>
+        <div class="row">
+          <a class="btn btn-primary" href="demo.html">Try the demo</a>
+          <a class="btn btn-outline" data-agentverse href="#" target="_blank" rel="noopener">Open the real agent ↗</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Design Reviewer · an AI agent on Fetch.ai Agentverse</span>
+      <span><a href="demo.html">Demo</a> · <a data-agentverse href="#" target="_blank" rel="noopener">Agentverse profile</a></span>
+    </div>
+  </footer>
+
+  <script src="js/data.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    (function () {
+      const D = window.DR_DATA;
+      document.querySelectorAll("[data-agentverse]").forEach(a => a.href = D.agentverseUrl);
+      document.querySelectorAll("[data-profile-url]").forEach(a => a.textContent = D.agentverseUrl);
+      const copy = document.querySelector("[data-copy]");
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(D.agentverseUrl); copy.textContent = "Copied"; }
+        catch (e) { copy.textContent = "Select and copy"; }
+        setTimeout(() => copy.textContent = "Copy", 2000);
+      });
+
+      // Sample review, from the same data as the demo.
+      const s = D.samples[0], p = t => t.split("{{primary}}").join(s.default_primary);
+      const fixes = s.fixes.map(f => `<li><b>${DR.inline(p(f.el))}:</b> ${DR.inline(p(f.problem))} <b>Fix:</b> ${DR.inline(p(f.fix))}</li>`).join("");
+      const notes = Object.entries(s.notes).map(([k, v]) => `<p style="margin-bottom:8px"><b style="color:var(--ink-900)">${k}:</b> ${DR.inline(v)}</p>`).join("");
+      document.getElementById("sample-review").innerHTML = `
+        <div class="block"><span class="label">One-line verdict</span><p>${DR.inline(s.verdict)}</p></div>
+        <div class="block"><span class="label">Top 3 fixes, in order</span><ol>${fixes}</ol></div>
+        <div class="block"><span class="label">Focused notes</span>${notes}</div>
+        <div class="block"><span class="label">What works</span><p>${DR.inline(s.works)}</p></div>`;
+    })();
+  </script>
+</body>
+</html>
