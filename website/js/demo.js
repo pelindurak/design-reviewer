@@ -10,13 +10,14 @@
     { id: "attach", title: "Attach a screenshot", hint: "Pick a sample screen" },
     { id: "review", title: "Get the review", hint: "Verdict, top 3 fixes, notes" },
     { id: "follow", title: "Ask a follow-up", hint: "Tap a suggested question" },
-    { id: "export", title: "Export for your team", hint: "PDF and zip action list" },
+    { id: "brand", title: "Save your brand", hint: "Colors and fonts" },
+    { id: "export", title: "Export in your brand", hint: "PDF and zip action list" },
   ];
 
   let st;
   function reset() {
     st = { sample: null, attached: null, reviewed: false, brand: false,
-           exportAsked: false, busy: false, done: new Set(), used: new Set() };
+           exportAsked: false, brandExported: false, busy: false, done: new Set(), used: new Set() };
     thread.innerHTML = "";
     clearAttachment();
     input.value = "";
@@ -85,7 +86,7 @@
       <div class="starters">
         <button class="starter" type="button" data-starter="landing">I'll attach a landing page screenshot for you to review</button>
         <button class="starter" type="button" data-starter="caps">What can you do?</button>
-        <button class="starter" type="button" data-starter="brand">Brand rules: primary color #0F766E, Inter font, friendly and concise tone</button>
+        <button class="starter" type="button" data-starter="brand">Brand rules: ${D.brandRules}</button>
         <button class="starter" type="button" data-starter="signup">I'll attach my mobile signup screen. The goal is more signups</button>
       </div>`;
     thread.appendChild(el);
@@ -116,10 +117,10 @@
       const followDone = st.done.has("follow");
       if (st.attached) list.push({ t: "Send for review", primary: true, act: () => send() });
       if (st.exportAsked) list.push({ t: "Yes, export it", primary: true });
-      else list.push({ t: "Export this for my designer", primary: followDone && !st.done.has("export") });
+      else list.push({ t: "Export this for my designer", primary: followDone && st.brand && !st.brandExported });
       let first = true;
       s.chips.forEach(c => { if (!st.used.has(s.id + c)) { list.push({ t: c, key: s.id + c, primary: !followDone && first }); first = false; } });
-      if (!st.brand) list.push({ t: "Brand rules: " + D.brandRules, brandChip: true });
+      if (!st.brand) list.push({ t: "Brand rules: " + D.brandRules, brandChip: true, primary: followDone });
       if (!st.attached) list.push({ t: "Review another sample", act: openPicker });
     }
     let seen = false;
@@ -217,10 +218,10 @@
     const s = st.sample;
     let m;
     if (/^brand rules?\s*:/.test(t) || /\bmy brand\b.*(color|font|#)/.test(t)) {
-      st.brand = true; st.used.add("brand");
+      st.brand = true; st.used.add("brand"); markDone("brand");
       return reply(R.brandSaved, { thinking: ["Saving your brand rules…"] });
     }
-    if (/clear (my )?brand/.test(t)) { st.brand = false; return reply(R.brandCleared); }
+    if (/clear (my )?brand/.test(t)) { st.brand = false; st.brandExported = false; st.done.delete("brand"); renderSteps(); return reply(R.brandCleared); }
     if (/what are my brand|my brand rules\??$|show .*brand/.test(t)) return reply(st.brand ? R.brandShow : R.brandNone);
     if (/what can you do|^help\b|how does this work/.test(t)) { st.used.add("caps"); return reply(R.capabilities); }
     if (/^(hi|hello|hey|merhaba)\b/.test(t)) return reply(R.greeting);
@@ -266,8 +267,27 @@
       <a class="file-link" href="assets/exports/${s.id}-action-list${styled}.pdf" target="_blank" rel="noopener"><span class="ext">PDF</span><span>Action list for designers<small>${s.id}-action-list${styled}.pdf</small></span></a>
       <a class="file-link" href="assets/exports/${s.id}-for-coding-agents${styled}.zip" download><span class="ext zip">ZIP</span><span>For coding agents<small>Markdown + screenshot</small></span></a>`;
     el.querySelector(".body").appendChild(links);
+    slidePreview(s);
     note("These are sample files built from this demo's review. The real export is generated from your own chat.");
-    markDone("export");
+    if (st.brand) { st.brandExported = true; markDone("export"); }
+  }
+
+  // The demo's own look inside the PDF: real slides from the sample files, so the brand is visible without opening them.
+  function slidePreview(s) {
+    const row = (suffix, label) => `<figcaption>${label}</figcaption><div class="slides">${["Cover", "Section", "Action"].map((name, i) =>
+      `<img src="assets/exports/${s.id}-slide-${i + 1}${suffix}.jpg" alt="${name} slide, ${label}">`).join("")}</div>`;
+    const b = D.brand;
+    const swatches = ["primary", "background", "text"].map(k => `<span class="swatch"><i style="background:${b[k]}"></i>${b[k]}</span>`).join("");
+    const el = document.createElement("figure");
+    el.className = "brand-preview";
+    el.innerHTML = st.brand
+      ? `<b>Inside the PDF: your brand identity</b>
+         <div class="swatches">${swatches}<span class="swatch">${b.heading_font} + ${b.body_font}</span></div>
+         ${row("-brand", "With your brand rules")}<div class="compare">${row("", "Without brand rules, for comparison")}</div>`
+      : `<b>Inside the PDF: default style</b>${row("", "No brand rules saved")}
+         <p>Save your brand rules and export again to get the slides in your colors and fonts.</p>`;
+    add(el);
+    el.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
   }
 
   // ---------- Composer ----------

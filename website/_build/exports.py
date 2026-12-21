@@ -1,16 +1,21 @@
 """Builds the sample export files the demo links to, with the real export service code: a PDF
-slide deck and a zip per sample, plus a "-brand" pair in the demo's brand colors and font.
-Usage, from the repo root, with the export service's Python (needs network for the brand font):
+slide deck and a zip per sample, plus a "-brand" pair in the demo's brand colors and fonts, and the slide images the demo shows.
+Usage, from the repo root, with the export service's Python (needs network for the brand fonts, and
+`uv pip install pypdfium2` in that environment for the slide images):
 export-service/.venv/Scripts/python website/_build/exports.py website"""
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "export-service")]
-import exporter  # noqa: E402
-from content import SAMPLES  # noqa: E402
+import pypdfium2  # noqa: E402
 
-BRAND = {"primary": "#0F766E", "heading_font": "Inter", "body_font": "Inter"}
+import exporter  # noqa: E402
+from content import BRAND, BRAND_LIST, SAMPLES  # noqa: E402
+
+# PDF pages shown in the demo: cover, first section divider, first action.
+SLIDES = (0, 2, 4)
+SLIDE_WIDTH = 480
 
 root = sys.argv[1]
 out = os.path.join(root, "assets", "exports")
@@ -29,7 +34,7 @@ def action_list(s, branded):
     lines += [f"- **{key}:** {fill(value)}" for key, value in s["notes"].items()]
     lines += [f"- **What works:** {fill(s['works'])}"]
     if branded:
-        lines += ["", "## Brand rules", "", "- Primary color #0F766E", "- Inter font", "- Friendly and concise tone"]
+        lines += ["", "## Brand rules", ""] + [f"- {rule}" for rule in BRAND_LIST]
     return "\n".join(lines)
 
 
@@ -48,4 +53,9 @@ for s in SAMPLES:
         for name, data in ((f"{s['id']}-action-list{suffix}.pdf", pdf), (f"{s['id']}-for-coding-agents{suffix}.zip", archive)):
             with open(os.path.join(out, name), "wb") as fh:
                 fh.write(data)
+        document = pypdfium2.PdfDocument(pdf)
+        for number, index in enumerate(SLIDES, 1):
+            page = document[index]
+            image = page.render(scale=SLIDE_WIDTH / page.get_width()).to_pil().convert("RGB")
+            image.save(os.path.join(out, f"{s['id']}-slide-{number}{suffix}.jpg"), quality=85)
 print(sorted(os.listdir(out)))

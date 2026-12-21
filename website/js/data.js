@@ -3,7 +3,14 @@ window.DR_DATA = {
  "agentAddress": "agent1qvm8sr62enqrxsle92k8v95tzgad6rftxpp86seecrms90eghyh8zzt29rj",
  "agentverseUrl": "https://agentverse.ai/agents/details/agent1qvm8sr62enqrxsle92k8v95tzgad6rftxpp86seecrms90eghyh8zzt29rj/profile",
  "asiOneUrl": "https://asi1.ai/ai/design-reviewer",
- "brandRules": "primary color #0F766E, Inter font, friendly and concise tone",
+ "brandRules": "primary color #0F766E, background #EEF7F4, text color #10302D, Fraunces headings, Inter body text, friendly and concise tone",
+ "brand": {
+  "primary": "#0F766E",
+  "background": "#EEF7F4",
+  "text": "#10302D",
+  "heading_font": "Fraunces",
+  "body_font": "Inter"
+ },
  "samples": [
   {
    "id": "landing",
@@ -145,9 +152,9 @@ window.DR_DATA = {
   "capabilities": "Hi! I'm Design Reviewer. I give specific feedback on landing pages and app screens.\n\n- **Review a screenshot.** Attach a PNG or JPG (up to 2 at once) and add a note like \"goal: more signups\" if you want. You get a one-line verdict, your top 3 fixes in order, notes on layout, copy, contrast and spacing, and what already works.\n- **Answer follow-ups** about your latest review, like \"how do I fix number 2?\" or \"rewrite the headline\".\n- **Follow your brand rules** for the whole chat.\n- **Export the chat** as an action list: a PDF for designers and a zip for coding agents.\n\nAttach a screenshot to get started.",
   "greeting": "Hi! Send me a screenshot of a landing page or app screen and I'll tell you what to fix first, exactly how to fix it, and what's already working. You can add a note like \"goal: more signups\".",
   "noImage": "No image arrived with that message. Attach a PNG or JPG screenshot with the paperclip button and I'll review it. In this demo, pick one of the sample screenshots.",
-  "brandSaved": "Saved. Every review in this chat will follow your brand rules:\n\n- Primary color #0F766E\n- Inter font\n- Friendly and concise tone\n\nAsk \"what are my brand rules?\" to check them, or say \"clear my brand rules\" to remove them.",
-  "brandShow": "Your brand rules for this chat: primary color #0F766E, Inter font, friendly and concise tone.",
-  "brandNone": "You haven't saved any brand rules in this chat yet. Tell me your brand in your own words, for example \"Brand rules: primary color #0F766E, Inter font, friendly and concise tone\".",
+  "brandSaved": "Saved. Every review in this chat will follow your brand rules, and exports will be styled with them:\n\n- Primary color #0F766E\n- Background #EEF7F4\n- Text color #10302D\n- Fraunces headings, Inter body text\n- Friendly and concise tone\n\nAsk \"what are my brand rules?\" to check them, or say \"clear my brand rules\" to remove them.",
+  "brandShow": "Your brand rules for this chat: primary color #0F766E, background #EEF7F4, text color #10302D, Fraunces headings, Inter body text, friendly and concise tone.",
+  "brandNone": "You haven't saved any brand rules in this chat yet. Tell me your brand in your own words, for example \"Brand rules: primary color #0F766E, Fraunces headings, friendly and concise tone\".",
   "brandCleared": "Done, your brand rules for this chat are cleared.",
   "exportConfirm": "I can export this chat as an action list: a **PDF for designers** and a **zip with Markdown and the screenshots for coding agents**. Your screenshots, reviews and the action list are kept at private download links for about 24 hours, then deleted. Want me to go ahead?",
   "exportMaking": "Making your export. It will arrive in a separate message with a PDF link for designers and a zip link for coding agents.",

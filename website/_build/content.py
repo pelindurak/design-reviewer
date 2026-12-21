@@ -6,7 +6,12 @@ AGENTVERSE_URL = f"https://agentverse.ai/agents/details/{AGENT_ADDRESS}/profile"
 
 ASI_ONE_URL = "https://asi1.ai/ai/design-reviewer"
 
-BRAND_RULES = "primary color #0F766E, Inter font, friendly and concise tone"
+BRAND_RULES = "primary color #0F766E, background #EEF7F4, text color #10302D, Fraunces headings, Inter body text, friendly and concise tone"
+# The same rules as the export service takes them.
+BRAND = {"primary": "#0F766E", "background": "#EEF7F4", "text": "#10302D",
+         "heading_font": "Fraunces", "body_font": "Inter"}
+BRAND_LIST = ["Primary color #0F766E", "Background #EEF7F4", "Text color #10302D",
+              "Fraunces headings, Inter body text", "Friendly and concise tone"]
 
 SAMPLES = [
     {
@@ -155,12 +160,12 @@ NO_IMAGE_REPLY = (
 )
 
 BRAND_SAVED_REPLY = (
-    "Saved. Every review in this chat will follow your brand rules:\n\n"
-    "- Primary color #0F766E\n- Inter font\n- Friendly and concise tone\n\n"
+    "Saved. Every review in this chat will follow your brand rules, and exports will be styled with them:\n\n"
+    + "".join(f"- {rule}\n" for rule in BRAND_LIST) + "\n"
     "Ask \"what are my brand rules?\" to check them, or say \"clear my brand rules\" to remove them."
 )
-BRAND_SHOW_REPLY = "Your brand rules for this chat: primary color #0F766E, Inter font, friendly and concise tone."
-BRAND_NONE_REPLY = "You haven't saved any brand rules in this chat yet. Tell me your brand in your own words, for example \"Brand rules: primary color #0F766E, Inter font, friendly and concise tone\"."
+BRAND_SHOW_REPLY = f"Your brand rules for this chat: {BRAND_RULES}."
+BRAND_NONE_REPLY = "You haven't saved any brand rules in this chat yet. Tell me your brand in your own words, for example \"Brand rules: primary color #0F766E, Fraunces headings, friendly and concise tone\"."
 BRAND_CLEARED_REPLY = "Done, your brand rules for this chat are cleared."
 
 EXPORT_CONFIRM_REPLY = (
@@ -204,6 +209,7 @@ if __name__ == "__main__":
         "agentverseUrl": AGENTVERSE_URL,
         "asiOneUrl": ASI_ONE_URL,
         "brandRules": BRAND_RULES,
+        "brand": BRAND,
         "samples": SAMPLES,
         "replies": {
             "capabilities": CAPABILITIES_REPLY,
