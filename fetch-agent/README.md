@@ -21,10 +21,8 @@ Built for founders, marketers and product teams who want honest, actionable desi
 
 Ask *"export this chat"* and your reviews, plus what you agreed on along the way, become files your team can act on:
 
-| You get | Made for | What's inside |
-| --- | --- | --- |
-| **A slide-deck PDF** | Designers | A cover and summary, one section per screen, one slide per fix with color chips for hex codes, your screenshots, and your brand rules if you saved them |
-| **A zip file** | Coding agents | `action-list.md` with numbered fixes, plus your screenshots in `images/` |
+- **A slide-deck PDF, for designers.** A cover and summary, one section per screen, one slide per fix with color chips for hex codes, your screenshots, and your brand rules if you saved them.
+- **A zip file, for coding agents.** `action-list.md` with numbered fixes, plus your screenshots in `images/`.
 
 Every fix says where the problem is, what to change and why. For example:
 
