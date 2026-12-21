@@ -1,6 +1,6 @@
 # Design Reviewer
 
-**A senior designer's second pair of eyes, in about 20 seconds.** Send a screenshot of your landing page or app screen and get a short, specific critique: what to fix first, exactly how to fix it, and what's already working.
+**A senior designer's second pair of eyes.** Send a screenshot of your landing page or app screen and get a short, specific critique: what to fix first, exactly how to fix it, and what's already working.
 
 Built for founders, marketers and product teams who want honest, actionable design feedback before they ship.
 
@@ -8,7 +8,7 @@ Built for founders, marketers and product teams who want honest, actionable desi
 
 1. **Attach a screenshot** (PNG or JPG) of a landing page or app screen.
 2. **Add a note if you like**, such as *"mobile signup page"* or *"goal: more demo bookings"*. The review takes it into account.
-3. **Get your review** in seconds, then keep the conversation going with follow-up questions.
+3. **Get your review**, then keep the conversation going with follow-up questions.
 
 ## What you get in every review
 
@@ -38,6 +38,15 @@ After a review, ask anything about it. Design Reviewer remembers your latest rev
 - *"How do I fix number 2?"* gets a step-by-step fix with exact sizes, spacing, colors or copy.
 - *"Rewrite the headline"* gets 2–3 ready-to-use options.
 - *"Why is the button weak?"* gets a clear explanation of the problem.
+
+## Export your action list
+
+Ask *"export this chat"* to turn your reviews and what you agreed on into files you can hand over:
+
+- **A slide-deck PDF** for designers.
+- **A zip with a Markdown action list and your screenshots** for coding agents.
+
+The download links arrive in a separate message. They're private links, and your files are deleted after about 24 hours, so save a copy. Design Reviewer tells you this and asks you to confirm before your first export. You can make up to 5 exports per hour.
 
 ## Keep reviews on-brand
 
