@@ -1,6 +1,6 @@
 # Design Reviewer
 
-**A senior designer's second pair of eyes.** Send a screenshot of your landing page or app screen and get a short, specific critique: what to fix first, exactly how to fix it, and what's already working.
+**A senior designer's second pair of eyes.** Send a screenshot of your landing page or app screen and get a short, specific critique: what to fix first, exactly how to fix it, and what's already working. Then export it all as a slide deck for your designer, or an action list for your coding agent.
 
 Built for founders, marketers and product teams who want honest, actionable design feedback before they ship.
 
@@ -16,6 +16,24 @@ Built for founders, marketers and product teams who want honest, actionable desi
 - **Your top 3 fixes, in priority order.** Each one names the exact element, what's wrong and how to fix it. No generic advice.
 - **Focused notes** on Layout, Copy, Contrast and accessibility, and Spacing.
 - **What works.** The strengths to keep while you iterate.
+
+## Export your review and hand it off
+
+Ask *"export this chat"* and your reviews, plus what you agreed on along the way, become files your team can act on:
+
+| You get | Made for | What's inside |
+| --- | --- | --- |
+| **A slide-deck PDF** | Designers | A cover and summary, one section per screen, one slide per fix with color chips for hex codes, your screenshots, and your brand rules if you saved them |
+| **A zip file** | Coding agents | `action-list.md` with numbered fixes, plus your screenshots in `images/` |
+
+Every fix says where the problem is, what to change and why. For example:
+
+> **1. Make the main button stand out**
+> - **Where:** "Get started" button in the top section
+> - **Change:** solid #0F766E background with white 16px text
+> - **Why:** it's the main action, but it looks like a link
+
+The download links arrive in a separate message. They're private links, and your files are deleted after about 24 hours, so save a copy. Design Reviewer tells you this and asks you to confirm before your first export. You can make up to 5 exports per hour.
 
 ## The 9-point checklist
 
@@ -38,15 +56,6 @@ After a review, ask anything about it. Design Reviewer remembers your latest rev
 - *"How do I fix number 2?"* gets a step-by-step fix with exact sizes, spacing, colors or copy.
 - *"Rewrite the headline"* gets 2–3 ready-to-use options.
 - *"Why is the button weak?"* gets a clear explanation of the problem.
-
-## Export your action list
-
-Ask *"export this chat"* to turn your reviews and what you agreed on into files you can hand over:
-
-- **A slide-deck PDF** for designers.
-- **A zip with a Markdown action list and your screenshots** for coding agents.
-
-The download links arrive in a separate message. They're private links, and your files are deleted after about 24 hours, so save a copy. Design Reviewer tells you this and asks you to confirm before your first export. You can make up to 5 exports per hour.
 
 ## Keep reviews on-brand
 
