@@ -4,6 +4,8 @@ Writes website/js/data.js and the sample exports (PDF + zip) for each sample."""
 AGENT_ADDRESS = "agent1qvm8sr62enqrxsle92k8v95tzgad6rftxpp86seecrms90eghyh8zzt29rj"
 AGENTVERSE_URL = f"https://agentverse.ai/agents/details/{AGENT_ADDRESS}/profile"
 
+ASI_ONE_URL = "https://asi1.ai/ai/design-reviewer"
+
 BRAND_RULES = "primary color #0F766E, Inter font, friendly and concise tone"
 
 SAMPLES = [
@@ -200,6 +202,7 @@ if __name__ == "__main__":
     data = {
         "agentAddress": AGENT_ADDRESS,
         "agentverseUrl": AGENTVERSE_URL,
+        "asiOneUrl": ASI_ONE_URL,
         "brandRules": BRAND_RULES,
         "samples": SAMPLES,
         "replies": {

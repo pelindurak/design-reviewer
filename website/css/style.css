@@ -146,9 +146,7 @@ section { padding: 96px 0; }
 .stack span { color: #c2c8ec; font-size: 15px; }
 @media (max-width: 960px) { .stack { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .stack { grid-template-columns: 1fr; } }
-.addr { margin-top: 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 14px; color: #c2c8ec; }
-.addr code { font-family: ui-monospace, Consolas, monospace; background: rgba(255,255,255,.08); padding: 8px 12px; border-radius: 8px; color: #fff; word-break: break-all; }
-.addr code a { color: inherit; }
+.chat-links { margin-top: 32px; display: flex; flex-wrap: wrap; gap: 14px; }
 .facts-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 32px; margin-top: 32px; padding: 0; list-style: none; color: #d5d9f5; font-size: 15px; }
 .facts-list li::before { content: "•"; color: var(--teal-400); margin-right: 10px; }
 @media (max-width: 700px) { .facts-list { grid-template-columns: 1fr; } }

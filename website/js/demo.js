@@ -83,10 +83,10 @@
       <div class="samples">${sampleCards()}</div>
       <h2>Starter prompts</h2>
       <div class="starters">
-        <button class="starter" type="button" data-starter="landing">Review this landing page screenshot</button>
+        <button class="starter" type="button" data-starter="landing">I'll attach a landing page screenshot for you to review</button>
         <button class="starter" type="button" data-starter="caps">What can you do?</button>
         <button class="starter" type="button" data-starter="brand">Brand rules: primary color #0F766E, Inter font, friendly and concise tone</button>
-        <button class="starter" type="button" data-starter="signup">Review my mobile signup screen — the goal is more signups</button>
+        <button class="starter" type="button" data-starter="signup">I'll attach my mobile signup screen. The goal is more signups</button>
       </div>`;
     thread.appendChild(el);
     el.querySelectorAll("[data-sample]").forEach(b => b.addEventListener("click", () => attachSample(b.dataset.sample, true)));
@@ -168,7 +168,7 @@
     if (kind === "caps") return send("What can you do?");
     if (kind === "brand") return send("Brand rules: " + D.brandRules);
     attachSample(kind);
-    input.value = kind === "signup" ? "Review my mobile signup screen — the goal is more signups" : "Review this landing page screenshot";
+    input.value = kind === "signup" ? "I'll attach my mobile signup screen. The goal is more signups" : "I'll attach a landing page screenshot for you to review";
     send();
   }
 

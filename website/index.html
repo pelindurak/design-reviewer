@@ -167,8 +167,9 @@
           <li>Memory and brand rules are kept per chat</li>
           <li>Exports stay at private links for about 24 hours, then are deleted</li>
         </ul>
-        <div class="addr">Agentverse profile <code><a data-agentverse data-profile-url href="#" target="_blank" rel="noopener"></a></code>
-          <button class="btn btn-ghost btn-sm" type="button" data-copy>Copy</button>
+        <div class="chat-links">
+          <a class="btn btn-primary" data-asi-one href="#" target="_blank" rel="noopener">Start chatting on ASI:One ↗</a>
+          <a class="btn btn-ghost" data-agentverse href="#" target="_blank" rel="noopener">View Agentverse profile ↗</a>
         </div>
       </div>
     </section>
@@ -198,13 +199,7 @@
     (function () {
       const D = window.DR_DATA;
       document.querySelectorAll("[data-agentverse]").forEach(a => a.href = D.agentverseUrl);
-      document.querySelectorAll("[data-profile-url]").forEach(a => a.textContent = D.agentverseUrl);
-      const copy = document.querySelector("[data-copy]");
-      copy.addEventListener("click", async () => {
-        try { await navigator.clipboard.writeText(D.agentverseUrl); copy.textContent = "Copied"; }
-        catch (e) { copy.textContent = "Select and copy"; }
-        setTimeout(() => copy.textContent = "Copy", 2000);
-      });
+      document.querySelectorAll("[data-asi-one]").forEach(a => a.href = D.asiOneUrl);
 
       // Sample review, from the same data as the demo.
       const s = D.samples[0], p = t => t.split("{{primary}}").join(s.default_primary);

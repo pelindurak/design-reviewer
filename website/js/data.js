@@ -2,6 +2,7 @@
 window.DR_DATA = {
  "agentAddress": "agent1qvm8sr62enqrxsle92k8v95tzgad6rftxpp86seecrms90eghyh8zzt29rj",
  "agentverseUrl": "https://agentverse.ai/agents/details/agent1qvm8sr62enqrxsle92k8v95tzgad6rftxpp86seecrms90eghyh8zzt29rj/profile",
+ "asiOneUrl": "https://asi1.ai/ai/design-reviewer",
  "brandRules": "primary color #0F766E, Inter font, friendly and concise tone",
  "samples": [
   {
