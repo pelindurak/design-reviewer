@@ -64,6 +64,15 @@ class BlobStorage:
             links[name] = result.download_url  # opens as a download
         return links
 
+    # --- one generated preview, linked from chat and copied into exports ---
+    def save_preview(self, mime_type: str, data: bytes) -> str:
+        """Store one preview as a public blob; returns its https link."""
+        result = self.sdk.put_blob(
+            f"out/previews/preview.{EXT[mime_type]}", data, access="public",
+            content_type=mime_type, add_random_suffix=True,
+        )
+        return result.url
+
     # --- housekeeping ---
     def cleanup(self) -> int:
         """Delete every blob older than the TTL. Returns how many."""

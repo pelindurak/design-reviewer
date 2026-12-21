@@ -144,14 +144,5 @@ with mock.patch.object(protocols, "call_model", fake_model), \
     say("how do I fix number 1?")
     check("text still answered when full", len(prompts) == calls + 2)
 
-    # A preview's link is kept with the screenshot it was made from.
-    import eye_art  # noqa: E402
-    ids = kept()
-    store[f"last_screenshot:{SENDER}"] = {str(CHAT): ids[1]}
-    with mock.patch.object(protocols, "fetch_stored_image", lambda i, rid: "data:image/png;base64,AA=="), \
-         mock.patch.object(protocols.eye_art, "edit_image", lambda image, instr, deadline: "https://eye.art/api/images/abc"):
-        asyncio.run(protocols.make_preview(Ctx(CHAT), SENDER, ids[1], "make it teal"))
-    check("preview link kept with its screenshot number",
-          store[f"previews:{SENDER}"][str(CHAT)] == [{"url": "https://eye.art/api/images/abc", "screenshot": 2}], store.get(f"previews:{SENDER}"))
 
 print("\nAll screenshot checks passed.")

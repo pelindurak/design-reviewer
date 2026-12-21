@@ -12,7 +12,10 @@ import time
 
 SESSION = re.compile(r"[A-Za-z0-9_-]{22,64}")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{32}")
-FILES = {"design-review.pdf": "application/pdf", "design-review.zip": "application/zip"}
+FILES = {
+    "design-review.pdf": "application/pdf", "design-review.zip": "application/zip",
+    "preview.png": "image/png", "preview.jpg": "image/jpeg",
+}
 EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 MIME = {v: k for k, v in EXT.items()}
 
@@ -63,6 +66,11 @@ class LocalStorage:
                 handle.write(data)
         self._stamp(folder)
         return {name: f"{self.base_url}/d/{token}/{name}" for name in files}
+
+    def save_preview(self, mime_type: str, data: bytes) -> str:
+        """Store one preview under out/<token>/ (cleanup covers it); returns its link."""
+        name = "preview." + EXT[mime_type]
+        return self.save_output({name: data})[name]
 
     def output_path(self, token: str, name: str) -> str | None:
         """The finished file's path, or None if unknown or expired."""

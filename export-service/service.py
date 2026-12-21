@@ -83,6 +83,28 @@ class Service:
         self.storage.save_image(session, int(number), "image/png" if picture.ext == "png" else "image/jpeg", picture.data)
         return 200, {"ok": True}, {}
 
+    def preview(self, authorization: str, query: dict, content_type: str, body: bytes) -> Reply:
+        """Keep one generated preview image for about a day; returns its public link."""
+        if not self.authorized(authorization):
+            return _error(401, "Unauthorized")
+        try:
+            client_id = exporter._text(query.get("client_id"), "client_id", 100)
+            mime_type = (content_type or "").split(";")[0].strip().lower()
+            if not self.limiter.allow("p:*", config.PREVIEW_RATE_GLOBAL_PER_HOUR):
+                return _error(429, "Too many previews, try again later", {"Retry-After": "600"})
+            picture, stored_type = exporter.clean_preview(body, mime_type)
+            if client_id and not self.limiter.allow(f"p:c:{client_id}", config.PREVIEW_RATE_PER_CLIENT_PER_HOUR):
+                return _error(429, "Too many previews for this user, try again later", {"Retry-After": "600"})
+            if self.storage.used_bytes() > config.MAX_STORAGE_BYTES:
+                return _error(503, "Storage is full, try again later")
+            url = self.storage.save_preview(stored_type, picture.data)
+        except exporter.RequestError as exc:
+            return _error(exc.status, str(exc))
+        except Exception as exc:  # never log the request: it holds the image and client_id
+            print(f"preview failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+            return _error(503, "Could not store the preview, try again later")
+        return 200, {"url": url}, {}
+
     def export(self, authorization: str, raw: bytes) -> Reply:
         if not self.authorized(authorization):
             return _error(401, "Unauthorized")

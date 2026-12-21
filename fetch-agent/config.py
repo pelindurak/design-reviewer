@@ -26,13 +26,6 @@ MAX_SAVED_SCREENSHOTS = 20
 MAX_TEXT_CHARS = 1500  # user message passed to the model; may describe a screen in words
 MAX_TRACKED_SENDERS = 1000  # bound on the in-memory rate-limit table
 
-# "After" previews made by Eye.Art. They arrive as a second message, after the
-# reply, so they aren't held to the reply deadline. Eye.Art rate-limits by
-# network address, which every user of this agent shares.
-MAX_PREVIEWS_PER_HOUR = 5  # per sender, one at a time
-MAX_CONCURRENT_PREVIEWS = 3  # across all senders; others wait their turn
-PREVIEW_DEADLINE_SECONDS = 150  # Eye.Art edits take ~30s, sometimes much longer
-
 # Export of a chat to a PDF and a zip, made by the export service (`export-service/`).
 # Both are hosted secrets (avctl hosting secret set ...); with either missing, the
 # agent doesn't offer exports.

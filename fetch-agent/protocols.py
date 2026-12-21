@@ -27,20 +27,16 @@ from config import (
     MAX_LOG_ENTRIES,
     MAX_BRAND_RULES_CHARS,
     MAX_IMAGES_PER_MESSAGE,
-    MAX_CONCURRENT_PREVIEWS,
     MAX_MODEL_CALLS_PER_HOUR,
-    MAX_PREVIEWS_PER_HOUR,
     MAX_SAVED_CHATS,
     MAX_SAVED_SCREENSHOTS,
     MAX_TEXT_CHARS,
     MAX_TOKENS,
     MAX_TRACKED_SENDERS,
     MODEL,
-    PREVIEW_DEADLINE_SECONDS,
     REPLY_DEADLINE_SECONDS,
     REQUEST_TIMEOUT_SECONDS,
 )
-import eye_art
 import export_client
 from fetch_users_ping import track_shipmas_user
 from http_client import describe_attachment, fetch_image_data_url, fetch_stored_image
@@ -90,27 +86,11 @@ EXPORT_LIMIT_REPLY = (
     "Please try again a bit later."
 )
 EXPORT_FAILED_REPLY = "Sorry, I couldn't make the export this time. Please ask again in a few minutes."
-PREVIEW_NO_SCREENSHOT_REPLY = (
-    "There's no screenshot in this chat I can make a preview from. Attach a PNG or JPG "
-    "screenshot, and ask for a preview after the review."
-)
-PREVIEW_BUSY_REPLY = "Your last preview is still being made. It will arrive in a moment."
-PREVIEW_LIMIT_REPLY = (
-    f"You've reached the limit of {MAX_PREVIEWS_PER_HOUR} previews per hour. "
-    "Please try again a bit later."
-)
-PREVIEW_FAILED_REPLY = "Sorry, I couldn't make the preview this time. Please ask again in a few minutes."
-PREVIEW_READY_TEXT = (
-    "Here's your screen with the fixes applied. It's an AI-made preview, so check "
-    "details like text, sizes and colors before you copy them."
-)
-
 # Replies that aren't the model's words, so never saved as a review.
 SYSTEM_NOTICES = (
     ERROR_REPLY, RATE_LIMIT_REPLY, BRAND_RULES_TOO_LONG_REPLY, ATTACHMENT_UNREADABLE_REPLY,
     SCREENSHOT_LIMIT_REPLY, SCREENSHOT_LIMIT_NO_EXPORT_REPLY, EXPORT_UNAVAILABLE_REPLY,
     EXPORT_NOTHING_REPLY, EXPORT_BUSY_REPLY, EXPORT_LIMIT_REPLY,
-    PREVIEW_NO_SCREENSHOT_REPLY, PREVIEW_BUSY_REPLY, PREVIEW_LIMIT_REPLY,
 )
 
 # Chat clients may put the agent's address or handle before the message.
@@ -119,13 +99,9 @@ MENTION_PATTERN = re.compile(r"^(?:\s*@(?:agent1[a-z0-9]+|design[-_]?reviewer)\b
 # Model-call timestamps per sender, most recently active last. In memory only:
 # it resets when the agent restarts, which is fine for an hourly limit.
 _model_calls: "OrderedDict[str, deque[float]]" = OrderedDict()
-_preview_calls: "OrderedDict[str, deque[float]]" = OrderedDict()
-# Senders with a preview being made.
-_previews_in_flight: set[str] = set()
 _export_calls: "OrderedDict[str, deque[float]]" = OrderedDict()
 # Senders with an export being made.
 _exports_in_flight: set[str] = set()
-_preview_slots = asyncio.Semaphore(MAX_CONCURRENT_PREVIEWS)
 
 
 def _allow(table: "OrderedDict[str, deque[float]]", sender: str, limit: int) -> bool:
@@ -155,18 +131,17 @@ What you can do:
 - Give feedback on a screen described in words (main elements, text, colors, layout).
 - Answer follow-ups about the last review, such as a step-by-step fix or new copy.
 - Save brand rules (colors, fonts, tone), show them, change them or clear them. Users can just ask, or send "Brand rules: ...".
-- Make a preview: a copy of the user's last screenshot in this chat with fixes applied, edited by Eye.Art, an AI image service from Shelled AI. It arrives as a separate message, usually within a minute, up to {MAX_PREVIEWS_PER_HOUR} per hour. It needs a screenshot attached in this chat; a screen described in words can't be previewed. Make one only when the user asks for it or accepts your offer, after they've been told their screenshot will be sent to Eye.Art, which may keep it for up to 30 days.
-- Export this chat as an action list for a designer or a coding agent: a PDF for designers, and a zip with Markdown and the screenshots for coding agents, with the screenshots, reviews and previews from this chat included. It arrives as a separate message with download links, up to {MAX_EXPORTS_PER_HOUR} per hour. Only when the export status below says it is available.
+- Export this chat as an action list for a designer or a coding agent: a PDF for designers, and a zip with Markdown and the screenshots for coding agents, with the screenshots and reviews from this chat included. It arrives as a separate message with download links, up to {MAX_EXPORTS_PER_HOUR} per hour. Only when the export status below says it is available.
 - Handle up to {MAX_MODEL_CALLS_PER_HOUR} messages per hour from each user.
+You can't create or edit images, so never offer a preview or a mockup of a screen.
 Every screenshot sent in this chat is kept and numbered 1, 2, 3 and so on, in the order sent, so the user can say 'screenshot 2'. Reviews, screenshots and brand rules are remembered only within this chat; every new chat starts fresh. Never imply they carry over to other chats.
 
 The first line of every reply is an instruction to the app, which removes it before the user sees it. Write exactly one of:
 ACTION: none
 ACTION: save_brand_rules | <the complete brand rules, on this one line>
 ACTION: clear_brand_rules
-ACTION: make_preview | <instructions for the image editor, on this one line>
 ACTION: export | <a few words naming the screen or project, on this one line>
-Use save_brand_rules only when the user gives brand rules to follow or changes the saved ones. Copy their rules exactly, leave out anything else they ask for, and when they change saved rules, write the full updated set. Use clear_brand_rules only when the user asks to remove them all. Asking to see the rules, or asking about them, is "none". Use make_preview only when a preview can be made (see "Screenshot available for a preview") and the user asks for one or accepts your offer. Its instructions list the exact visual changes from the fixes they want: which element, and its new text, color (hex), size or position, following any saved brand rules. End them with: keep everything else exactly the same. A preview is one edited image of the screen. Asking for an export, a PDF, a Markdown file, an action list or a hand-off to a designer or coding agent is never a preview request, even if you offered a preview earlier or the user just said yes. Your reply then says the preview is being made and will arrive in a separate message. Use export only when the export status says it is available and something can be exported, and the user asks for an export, a PDF, an action list, or a hand-off to a designer or coding agent, or accepts your offer, after they've been told that their screenshots, reviews and the action list will be stored at private download links for about 24 hours and then deleted. Your reply then says the export is being made and will arrive in a separate message with a PDF link for designers and a zip link for coding agents; don't write the list yourself. Nothing is saved, cleared, previewed or exported without the action, so never say it was unless you wrote that action. Then write the reply to the user, starting on the second line, and never mention the action line."""
+Use save_brand_rules only when the user gives brand rules to follow or changes the saved ones. Copy their rules exactly, leave out anything else they ask for, and when they change saved rules, write the full updated set. Use clear_brand_rules only when the user asks to remove them all. Asking to see the rules, or asking about them, is "none". Use export only when the export status says it is available and something can be exported, and the user asks for an export, a PDF, an action list, or a hand-off to a designer or coding agent, or accepts your offer, after they've been told that their screenshots, reviews and the action list will be stored at private download links for about 24 hours and then deleted. Your reply then says the export is being made and will arrive in a separate message with a PDF link for designers and a zip link for coding agents; don't write the list yourself. Nothing is saved, cleared or exported without the action, so never say it was unless you wrote that action. Then write the reply to the user, starting on the second line, and never mention the action line."""
 
 REVIEW_PROMPT = """Review the attached screenshot against this checklist:
 1. Can a first-time visitor tell what this is and who it's for in 5 seconds?
@@ -188,19 +163,17 @@ Reply in plain markdown, max 300 words including the ending lines, in exactly th
 - Sections "Layout", "Copy", "Contrast and accessibility", "Spacing", each its own paragraph with a blank line between, up to two lines each, skip a section if nothing to fix. "Contrast and accessibility" must name the element and give its ratio, or be skipped.
 - "What works:" one line.
 """
-REVIEW_ENDING_WITH_PREVIEW = """- Put a line with only <<<ending>>> after "What works:", then end with two short lines, written to the user in your own words, not copied from these instructions. First, ask if they'd like a preview of this screen with the top 3 fixes applied (for example: "Want a preview of this screen with the top 3 fixes applied? It's made by Eye.Art, an AI image service that may keep your screenshot for up to 30 days."). Then: Ask me anything about this review, e.g. "how do I fix number 2?" or "rewrite the headline".
-"""
 REVIEW_ENDING = """- Put a line with only <<<ending>>> after "What works:", then end with: Ask me anything about this review, e.g. "how do I fix number 2?" or "rewrite the headline".
 """
 
 CHAT_PROMPT = """Reply to the user's message. No image arrived with it.
-- A greeting: greet them back and say briefly what you can do.
+- A greeting: greet them back, say briefly what you can do and invite them to attach a screenshot. Don't mention missing or failed attachments.
 - Asking for help or what you do: explain what you can do, how to attach a screenshot, and the limits.
 - Asking about their brand rules: quote the saved rules word for word, or say none are saved in this chat and how to add some.
 - Giving or clearing brand rules: confirm it, say saved rules apply to this chat, and answer anything else they asked.
-- They think they sent an image: say it didn't arrive and how to attach it.
-- Asking to export, for a PDF, a Markdown file, or an action list for a designer or coding agent (this is NOT a preview, even if you offered a preview earlier): if export is available and something can be exported, make the export. If they haven't been told how their data is stored (private download links, deleted after about 24 hours), tell them and ask them to confirm first. If export isn't available or there's nothing to export, say so.
-- Asking for a preview (an edited image of the screen), or accepting your preview offer (but a request to export is never a preview request): if a screenshot is available for a preview, make one. If it isn't, say why (no screenshot in this chat, or it couldn't be stored) and that they can attach one. If they ask for a preview but haven't been told it is made by Eye.Art, which may keep the screenshot for up to 30 days, tell them and ask them to confirm.
+- Their message says they attached or sent an image, or asks about "this" image: say it didn't arrive and how to attach it. Only then; never otherwise.
+- Asking to export, for a PDF, a Markdown file, or an action list for a designer or coding agent: if export is available and something can be exported, make the export. If they haven't been told how their data is stored (private download links, deleted after about 24 hours), tell them and ask them to confirm first. If export isn't available or there's nothing to export, say so.
+- Asking for a preview, mockup or edited image of the screen: say you can't make images right now, and offer the exact changes in words.
 - Referring to a screenshot by number: you can't see the image again, only your last review and the numbering given below. If your last review or one of the earlier reviews below covers that screenshot, answer from it. Otherwise say you have no review of it and ask them to attach it again. Never describe a screenshot you haven't seen.
 - Asking about the last review: answer from it. For a numbered fix, restate it in one line, then give exact changes to layout, copy, sizes, spacing or colors, step by step. For new copy, give 2-3 ready-to-use options. If there is no review in this chat, or no fix with that number, say so and don't invent one.
 - Describing a screen in words: give up to 3 concrete fixes as bullets, based only on what they described, and say a screenshot gets a full review.
@@ -333,16 +306,6 @@ def save_review(ctx: Context, sender: str, numbers: list[int], review: str) -> N
     save_for_chat(ctx, sender, "reviews", saved)
 
 
-def save_preview(ctx: Context, sender: str, screenshot_id: str, url: str) -> None:
-    """Keep a preview's link and the screenshot number it was made from, for the export."""
-    shots = chat_screenshots(ctx, sender)
-    number = shots.index(screenshot_id) + 1 if screenshot_id in shots else None
-    previews = get_for_chat(ctx, sender, "previews")
-    previews = list(previews) if isinstance(previews, list) else []
-    previews.append({"url": url, "screenshot": number})
-    save_for_chat(ctx, sender, "previews", previews[-MAX_SAVED_SCREENSHOTS:])
-
-
 def screenshots_status(count: int, latest: list[int] | None = None) -> str:
     if not count:
         return "Screenshots kept in this chat: none"
@@ -354,19 +317,19 @@ def screenshots_status(count: int, latest: list[int] | None = None) -> str:
 
 # The app instruction the model puts on the first line of its reply (see SYSTEM_PROMPT).
 ACTION_PATTERN = re.compile(
-    r"^[ \t*_`>]*ACTION[ \t*_]*:[ \t*_]*(none|save_brand_rules|clear_brand_rules|make_preview|export)\b(.*)$\n?",
+    r"^[ \t*_`>]*ACTION[ \t*_]*:[ \t*_]*(none|save_brand_rules|clear_brand_rules|export)\b(.*)$\n?",
     re.IGNORECASE | re.MULTILINE,
 )
 
 
 ENDING_MARKER = "<<<ending>>>"
-_ENDING_LINE = re.compile(r"eye\.art|ask me anything|export this chat", re.IGNORECASE)
+_ENDING_LINE = re.compile(r"ask me anything|export this chat", re.IGNORECASE)
 
 
 def split_ending(reply: str) -> tuple[str, str]:
     """(review to save, reply to send). The model puts ENDING_MARKER before its closing
     lines; the marker is removed from the reply. Without a marker, trailing lines that
-    are the preview offer, the "ask me anything" line or the export line are cut from
+    are the "ask me anything" line or the export line are cut from
     the saved review only."""
     if ENDING_MARKER in reply:
         body, _, ending = reply.partition(ENDING_MARKER)
@@ -384,7 +347,7 @@ def split_action(output: str) -> tuple[str, str, str]:
     match = ACTION_PATTERN.search(output)
     # Drop the instruction, but keep a reply written on the same line.
     reply = ACTION_PATTERN.sub(
-        lambda m: "" if m.group(1).lower() in ("save_brand_rules", "make_preview", "export") else m.group(2).strip(" \t|*_`") + "\n",
+        lambda m: "" if m.group(1).lower() in ("save_brand_rules", "export") else m.group(2).strip(" \t|*_`") + "\n",
         output,
     ).strip()
     if not match:
@@ -425,24 +388,20 @@ def log_turn(ctx: Context, sender: str, user_text: str, attached: int, reply: st
 IMAGE_REF = re.compile(r"!\[([^\]]*)\]\((screenshot|preview):(\d+)\)")
 
 
-def clean_image_refs(markdown: str, screenshots: set[int], previews: int) -> str:
-    """Drop image placements for screenshots or previews that don't exist."""
+def clean_image_refs(markdown: str, screenshots: set[int]) -> str:
+    """Drop image placements for screenshots that don't exist, and any for previews."""
     def keep(match: re.Match) -> str:
         number = int(match.group(3))
-        ok = number in screenshots if match.group(2) == "screenshot" else 1 <= number <= previews
+        ok = match.group(2) == "screenshot" and number in screenshots
         return match.group(0) if ok else ""
     return IMAGE_REF.sub(keep, markdown)
 
 
-def preview_status(screenshot_id: str | None) -> str:
-    return f"Screenshot available for a preview: {'yes' if screenshot_id else 'no'}"
-
-
 async def ask_model(
-    ctx: Context, sender: str, content: str | list, screenshot_id: str | None
+    ctx: Context, sender: str, content: str | list
 ) -> tuple[str, bool, tuple[str, str] | None]:
-    """(reply, True if the model answered, ("preview", instructions) or ("export", title)
-    to do after the reply, or None), after doing what the model decided."""
+    """(reply, True if the model answered, ("export", title) to do after the reply,
+    or None), after doing what the model decided."""
     if not allow_model_call(sender):
         return RATE_LIMIT_REPLY, False, None
     rules = get_for_chat(ctx, sender, "brand_rules")
@@ -457,7 +416,7 @@ async def ask_model(
         [{"role": "system", "content": system}, {"role": "user", "content": content}],
     )
     action, detail, reply = split_action(output.replace("\r\n", "\n").replace("\r", "\n"))
-    if action in ("save_brand_rules", "make_preview") and not detail:
+    if action == "save_brand_rules" and not detail:
         # The reply may claim it was done, so don't send it.
         ctx.logger.warning(f"The model asked for {action} without its details")
         return ERROR_REPLY, False, None
@@ -469,15 +428,6 @@ async def ask_model(
         save_for_chat(ctx, sender, "brand_rules", detail)
     elif action == "clear_brand_rules" and rules:
         clear_for_chat(ctx, sender, "brand_rules")
-    elif action == "make_preview":
-        if not screenshot_id:
-            return PREVIEW_NO_SCREENSHOT_REPLY, True, None
-        if sender in _previews_in_flight:
-            return PREVIEW_BUSY_REPLY, True, None
-        if not _allow(_preview_calls, sender, MAX_PREVIEWS_PER_HOUR):
-            return PREVIEW_LIMIT_REPLY, True, None
-        _previews_in_flight.add(sender)  # claimed now; run_preview releases it
-        return reply, True, ("preview", detail)
     elif action == "export":
         if not export_enabled():
             return EXPORT_UNAVAILABLE_REPLY, True, None
@@ -497,15 +447,12 @@ async def run_review(
     sender: str,
     note: str,
     images: list,
-    screenshot_id: str | None,
     stored: list[str | None] | None = None,
 ) -> tuple[str, tuple[str, str] | None]:
-    """Review the screenshots; screenshot_id is the stored one a preview can edit and
-    stored has each image's storage id (None if it can't be kept)."""
+    """Review the screenshots; stored has each image's storage id (None if it can't be kept)."""
     stored = stored if stored is not None else [None] * len(images)
     numbers = screenshot_numbers(ctx, sender, stored)
-    prompt = REVIEW_PROMPT + (REVIEW_ENDING_WITH_PREVIEW if screenshot_id else REVIEW_ENDING)
-    prompt += f"\n{preview_status(screenshot_id)}\n"
+    prompt = REVIEW_PROMPT + REVIEW_ENDING
     if export_enabled():
         prompt += (
             "Add one more short line at the very end: you can also ask me to export this chat "
@@ -525,10 +472,10 @@ async def run_review(
     content = [{"type": "text", "text": prompt}]
     for url in images:
         content.append({"type": "image_url", "image_url": {"url": url}})
-    reply, answered, followup = await ask_model(ctx, sender, content, screenshot_id)
+    reply, answered, followup = await ask_model(ctx, sender, content)
     review = reply
     if answered and reply not in SYSTEM_NOTICES:
-        # The chat's own closing lines (preview offer, "ask me anything") stay in the
+        # The chat's own closing lines ("ask me anything", export tip) stay in the
         # message but are not part of the saved review, so exports never show them.
         review, reply = split_ending(reply)
         save_for_chat(ctx, sender, "last_review", review)
@@ -543,18 +490,13 @@ async def run_review(
             save_for_chat(ctx, sender, "last_review_shots", covered)
         else:
             clear_for_chat(ctx, sender, "last_review_shots")
-        # The screenshot a preview edits always belongs to the latest review.
-        if screenshot_id:
-            save_for_chat(ctx, sender, "last_screenshot", screenshot_id)
-        else:
-            clear_for_chat(ctx, sender, "last_screenshot")
         # Said after saving, so the note isn't part of the saved review.
         unkept = [i for i, ref in enumerate(stored, 1) if ref is None]
         if unkept:
             which = "this screenshot" if len(images) == 1 else f"image {', '.join(map(str, unkept))}"
             reply += (
                 f"\n\nNote: I couldn't keep {which} (it is over 2 MB, or I couldn't download it), "
-                "so it was reviewed but can't be previewed or exported."
+                "so it was reviewed but can't be exported."
             )
     return reply, followup
 
@@ -562,7 +504,6 @@ async def run_review(
 async def run_chat(ctx: Context, sender: str, message: str) -> tuple[str, tuple[str, str] | None]:
     """Answer a message that came without a screenshot."""
     review = get_for_chat(ctx, sender, "last_review")
-    screenshot_id = get_for_chat(ctx, sender, "last_screenshot")
     count = len(chat_screenshots(ctx, sender))
     covered = get_for_chat(ctx, sender, "last_review_shots")
     earlier = earlier_reviews(ctx, sender, review)
@@ -570,18 +511,17 @@ async def run_chat(ctx: Context, sender: str, message: str) -> tuple[str, tuple[
         f"{CHAT_PROMPT}\n\n"
         f"Your last review in this chat:\n{review or 'none yet'}\n"
         f"{earlier or ''}{chr(10) * 2 if earlier else ''}"
-        f"{preview_status(screenshot_id)}\n"
         f"{screenshots_status(count, covered if isinstance(covered, list) else None)}\n\n"
         f'The user\'s message: "{message}"'
     )
-    reply, _, followup = await ask_model(ctx, sender, prompt, screenshot_id)
+    reply, _, followup = await ask_model(ctx, sender, prompt)
     return reply, followup
 
 
 async def build_reply(
     ctx: Context, sender: str, text: str, attachments: list[ResourceContent]
 ) -> tuple[str, tuple[str, str] | None]:
-    """(reply text, ("preview", ...) or ("export", ...) to do after it, or None). Runs under
+    """(reply text, ("export", title) to do after it, or None). Runs under
     the reply deadline."""
     if attachments:
         # Blocking HTTP downloads: run them off the event loop, in parallel,
@@ -595,7 +535,6 @@ async def build_reply(
         )
         images = []
         stored: list[str | None] = []  # storage id of each image; None for a web link
-        screenshot_id = None  # first one stored in Agentverse: a preview can edit it
         for item, data_url in zip(attachments, results):
             if data_url and not isinstance(data_url, BaseException):
                 # Scheme, host and metadata keys only: shows how each chat client sends images.
@@ -607,9 +546,7 @@ async def build_reply(
                 )
                 ctx.logger.info(f"Attachment {kind}: {describe_attachment(item)}")
                 images.append(data_url)
-                stored.append(ref)  # None: can't be kept for previews or exports
-                if screenshot_id is None and ref:
-                    screenshot_id = ref
+                stored.append(ref)  # None: can't be kept for exports
             else:
                 ctx.logger.warning(
                     f"Attachment {item.resource_id} could not be read: {data_url}"
@@ -619,38 +556,8 @@ async def build_reply(
             return ATTACHMENT_UNREADABLE_REPLY, None
         if over_screenshot_limit(ctx, sender, stored):
             return screenshot_limit_reply(), None
-        return await run_review(ctx, sender, text[:MAX_TEXT_CHARS], images, screenshot_id, stored)
+        return await run_review(ctx, sender, text[:MAX_TEXT_CHARS], images, stored)
     return await run_chat(ctx, sender, text[:MAX_TEXT_CHARS])
-
-
-async def make_preview(ctx: Context, sender: str, screenshot_id: str, instructions: str) -> None:
-    """Edit the stored screenshot with Eye.Art and send the result as a new message."""
-    async def edit() -> str:
-        async with _preview_slots:
-            image = await asyncio.to_thread(fetch_stored_image, ctx.agent.identity, screenshot_id)
-            return await asyncio.to_thread(
-                eye_art.edit_image, image, instructions, PREVIEW_DEADLINE_SECONDS
-            )
-
-    try:
-        # Waiting for a free slot counts too, so a preview never hangs forever.
-        url = await asyncio.wait_for(edit(), timeout=PREVIEW_DEADLINE_SECONDS + 30)
-        save_preview(ctx, sender, screenshot_id, url)
-        reply = f"![Preview with the fixes applied]({url})\n\n{PREVIEW_READY_TEXT}\n\n[Open the preview]({url})"
-    except Exception as exc:
-        ctx.logger.warning(f"Preview failed: {type(exc).__name__}: {str(exc)[:200]}")
-        reply = PREVIEW_FAILED_REPLY
-    finally:
-        _previews_in_flight.discard(sender)
-    await ctx.send(sender, create_text_chat(reply))
-
-
-async def run_preview(ctx: Context, sender: str, instructions: str) -> None:
-    screenshot_id = get_for_chat(ctx, sender, "last_screenshot")
-    if not screenshot_id:  # e.g. the review that offered it timed out
-        _previews_in_flight.discard(sender)
-        return
-    await make_preview(ctx, sender, screenshot_id, instructions)
 
 
 EXPORT_PROMPT = """Write the action list for this chat, for a designer or a coding agent who has not seen it. It will be turned into a slide deck (PDF) and a Markdown file.
@@ -663,24 +570,17 @@ Format, in plain markdown, in this order:
 - One action per problem. Merge actions that fix the same thing, and don't add a generic "all text" or "all spacing" action when specific ones already cover it.
 - Every Change is one decision: no alternatives ("or"), and never "consider", "ensure" or "immediately". If a review hedged, pick the option that fits the screen.
 - Include every change the user asked for in the chat.
-- Don't place images: each screenshot and its preview are added automatically after the list.
-- Never copy the chat's own lines: preview offers, "ask me anything", export tips.
+- Don't place images: each screenshot is added automatically after the list.
+- Never copy the chat's own lines: "ask me anything", export tips.
 - End with a "## Brand rules" section only if brand rules are saved, listing exactly those rules and nothing else. Colors a review suggested are not brand rules.
 No ACTION line. Reply in the user's language."""
 
 # Image placements the service doesn't know about are removed; the service adds any
-# screenshot or preview the list doesn't place after the list.
+# screenshot the list doesn't place after the list.
 
 
-def export_request_text(ctx: Context, sender: str, shots: list[str], previews: list) -> str:
+def export_request_text(ctx: Context, sender: str, shots: list[str]) -> str:
     parts = [EXPORT_PROMPT, f"\nScreenshots in this chat: {len(shots)}, numbered 1 to {len(shots)}."]
-    if previews:
-        parts.append(
-            "Previews made: " + "; ".join(
-                f"preview {k}" + (f" (of screenshot {p['screenshot']})" if p.get("screenshot") else "")
-                for k, p in enumerate(previews, 1)
-            ) + "."
-        )
     reviews = earlier_reviews(ctx, sender, None, limit=12000)
     parts.append(f"\nReviews by screenshot:\n{reviews or 'none'}")
     log = get_for_chat(ctx, sender, "chat_log")
@@ -699,8 +599,6 @@ async def build_export(ctx: Context, sender: str, title: str) -> str:
     """Write the action list, upload the screenshots, ask the service for the files.
     Returns the message with the download links."""
     shots = chat_screenshots(ctx, sender)
-    previews = get_for_chat(ctx, sender, "previews")
-    previews = [p for p in previews if isinstance(p, dict) and p.get("url")] if isinstance(previews, list) else []
     reviews = get_for_chat(ctx, sender, "reviews")
     reviews = dict(reviews) if isinstance(reviews, dict) else {}
     rules = get_for_chat(ctx, sender, "brand_rules")
@@ -713,7 +611,7 @@ async def build_export(ctx: Context, sender: str, title: str) -> str:
         call_model,
         ctx,
         [{"role": "system", "content": system},
-         {"role": "user", "content": export_request_text(ctx, sender, shots, previews)}],
+         {"role": "user", "content": export_request_text(ctx, sender, shots)}],
         max_tokens=EXPORT_MAX_TOKENS,
         timeout=EXPORT_MODEL_TIMEOUT_SECONDS,
     )
@@ -744,12 +642,8 @@ async def build_export(ctx: Context, sender: str, title: str) -> str:
     payload = {
         "session": session,
         "title": title[:100],
-        "action_list": clean_image_refs(action_list, sent, len(previews)),
+        "action_list": clean_image_refs(action_list, sent),
         "reviews": {str(k): str(v) for k, v in reviews.items()},
-        "previews": [
-            {"url": p["url"], **({"screenshot": p["screenshot"]} if isinstance(p.get("screenshot"), int) else {})}
-            for p in previews
-        ],
         "client_id": export_client.client_id(sender),
     }
     result = await asyncio.to_thread(export_client.request_export, EXPORT_SERVICE_URL, EXPORT_API_KEY, payload)
@@ -827,19 +721,15 @@ async def handle_message(ctx: Context, sender: str, msg: ChatMessage):
         await ctx.send(sender, create_text_chat(reply))
     except BaseException:
         if followup:  # claimed in ask_model, never started
-            (_previews_in_flight if followup[0] == "preview" else _exports_in_flight).discard(sender)
+            _exports_in_flight.discard(sender)
         raise
     if reply not in SYSTEM_NOTICES:
         log_turn(ctx, sender, text, len(attachments), reply)
-    # A preview or an export takes longer than the reply deadline: it follows as its own
+    # An export takes longer than the reply deadline: it follows as its own
     # message. Awaited here, not run as a background task: a hosted agent stops a handler's
     # background work as soon as the handler returns, so it never arrived.
     if followup:
-        kind, detail = followup
-        if kind == "export":
-            await run_export(ctx, sender, detail)
-        else:
-            await run_preview(ctx, sender, detail)
+        await run_export(ctx, sender, followup[1])
 
 
 @protocol.on_message(ChatAcknowledgement)

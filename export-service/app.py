@@ -2,6 +2,7 @@
 
 Routes (under /api/ on Vercel):
   POST /api/upload?session=..&number=N   one screenshot as raw bytes
+  POST /api/preview?client_id=..        one generated preview as raw bytes; returns {"url"}
   POST /api/export                       JSON in, download links out
   GET  /api/cleanup                      daily job (Vercel Cron); deletes old files
   GET  /health
@@ -46,7 +47,7 @@ def make_app(get=get_service):
             path = path[4:]
         if path == "/health":
             return send(200, {"ok": True})
-        if path not in ("/upload", "/export", "/cleanup"):
+        if path not in ("/upload", "/preview", "/export", "/cleanup"):
             return send(404, {"error": "Not found"})
         try:
             app_service = get()
@@ -59,7 +60,7 @@ def make_app(get=get_service):
             return send(405, {"error": "Use POST"})
         if not app_service.authorized(auth):
             return send(401, {"error": "Unauthorized"})
-        limit = config.MAX_IMAGE_BYTES if path == "/upload" else config.MAX_JSON_BYTES
+        limit = {"/upload": config.MAX_IMAGE_BYTES, "/preview": config.MAX_PREVIEW_UPLOAD_BYTES}.get(path, config.MAX_JSON_BYTES)
         try:
             length = int(environ.get("CONTENT_LENGTH") or "")
         except ValueError:
@@ -70,6 +71,9 @@ def make_app(get=get_service):
         if path == "/upload":
             query = {k: v[0] for k, v in urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).items()}
             return send(*app_service.upload(auth, query, environ.get("CONTENT_TYPE", ""), raw))
+        if path == "/preview":
+            query = {k: v[0] for k, v in urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).items()}
+            return send(*app_service.preview(auth, query, environ.get("CONTENT_TYPE", ""), raw))
         return send(*app_service.export(auth, raw))
 
     return app

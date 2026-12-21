@@ -16,7 +16,6 @@ Built for founders, marketers and product teams who want honest, actionable desi
 - **Your top 3 fixes, in priority order.** Each one names the exact element, what's wrong and how to fix it. No generic advice.
 - **Focused notes** on Layout, Copy, Contrast and accessibility, and Spacing.
 - **What works.** The strengths to keep while you iterate.
-- **An optional preview** of your screen with the fixes applied.
 
 ## The 9-point checklist
 
@@ -39,14 +38,6 @@ After a review, ask anything about it. Design Reviewer remembers your latest rev
 - *"How do I fix number 2?"* gets a step-by-step fix with exact sizes, spacing, colors or copy.
 - *"Rewrite the headline"* gets 2–3 ready-to-use options.
 - *"Why is the button weak?"* gets a clear explanation of the problem.
-
-## See it with the fixes
-
-After a review, Design Reviewer offers a preview: your screenshot with the top fixes applied, so you can see the difference before you change anything.
-
-- **Say yes,** or ask *"show me a preview"* or *"preview just fix 1"*. The preview arrives as a separate message, usually within a minute.
-- **Made by Eye.Art,** an AI image service from Shelled AI. Your screenshot is sent to Eye.Art only when you ask for a preview, and Eye.Art may keep it for up to 30 days.
-- **It's an AI-made image,** so check details like text, sizes and colors before you copy them. You can make up to 5 previews per hour.
 
 ## Keep reviews on-brand
 

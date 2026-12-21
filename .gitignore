@@ -15,6 +15,7 @@ dist/
 
 # Private agent notes (limitations, status); not for the repo
 fetch-agent/NOTES.md
+fetch-agent/PREVIEWS.md
 
 # dotenv environment variable files (any folder; .env.local, .env.prod, ...)
 .env

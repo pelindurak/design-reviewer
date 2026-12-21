@@ -32,7 +32,8 @@ from storage_local import LocalStorage  # noqa: E402
 
 KEY = "test-key"
 SESSION = "s" * 22
-PREVIEW_URL = "https://eye.art/api/images/895d38ac-36ad-4fc5-8533-ccbaa1b773e5"
+BLOB_HOST = "https://store.public.blob.vercel-storage.com"
+PREVIEW_URL = BLOB_HOST + "/out/previews/preview-abc.png"
 fetched = []
 
 
@@ -80,7 +81,7 @@ BODY = {
     "reviews": {"1": "Verdict: weak CTA.", "2": "Verdict: form too long.", "9": "no such screenshot"},
     "previews": [
         {"url": PREVIEW_URL, "screenshot": 1},
-        {"url": "https://eye.art/api/images/broken", "screenshot": 2},
+        {"url": BLOB_HOST + "/out/previews/broken", "screenshot": 2},
         {"url": "https://evil.example.com/x.png", "screenshot": 3},
     ],
     "client_id": "abc",
@@ -116,7 +117,7 @@ check("screenshots not placed inline go in the appendix",
       "![Screenshot 2](images/screenshot-02.png)" in markdown and "![Screenshot 3](images/screenshot-03.png)" in markdown)
 check("screenshot 1 is not repeated", markdown.count("images/screenshot-01.png") == 1)
 check("reviews sit with their screenshot", markdown.index("Verdict: weak CTA.") < markdown.index("### Screenshot 2") < markdown.index("Verdict: form too long."))
-check("failed preview stays a link", "[Preview 2](https://eye.art/api/images/broken)" in markdown)
+check("failed preview stays a link", "[Preview 2](" + BLOB_HOST + "/out/previews/broken)" in markdown)
 check("disallowed preview host is never fetched", all("evil" not in u for u in fetched), fetched)
 check("warnings explain what was left out",
       any("Preview 2" in w for w in parsed.warnings) and any("Preview 3" in w for w in parsed.warnings) and any("Review 9" in w for w in parsed.warnings),
@@ -290,11 +291,47 @@ with tempfile.TemporaryDirectory() as tmp:
         codes = [call(base, "POST", "/export", small)[0] for _ in range(config.RATE_PER_CLIENT_PER_HOUR + 1)]
         check("per-user rate limit", codes[:-1] == [200] * config.RATE_PER_CLIENT_PER_HOUR and codes[-1] == 429, codes)
         check("other users unaffected", call(base, "POST", "/export", {**small, "client_id": "other"})[0] == 200)
+
+        # POST /preview
+        def preview(data, key=KEY, content_type="image/png", client="pc"):
+            return call(base, "POST", f"/preview?client_id={client}" if client else "/preview", data=data, key=key, content_type=content_type)
+
+        check("preview needs the key", preview(raw(), key=None)[0] == 401 and preview(raw(), key="nope")[0] == 401)
+        check("preview refuses other types", preview(raw(), content_type="image/gif")[0] == 400 and preview(raw(), content_type="application/pdf")[0] == 400)
+        check("preview refuses non-images", preview(b"not an image")[0] == 400)
+        conn = http.client.HTTPConnection("127.0.0.1", port)
+        conn.putrequest("POST", "/preview")
+        conn.putheader("Authorization", f"Bearer {KEY}")
+        conn.putheader("Content-Length", str(config.MAX_PREVIEW_UPLOAD_BYTES + 1))
+        conn.endheaders()
+        check("preview refuses oversize", conn.getresponse().status == 413)
+        conn.close()
+        result = preview(raw(), client=None)
+        url = asjson(result).get("url", "")
+        check("preview returns a url", result[0] == 200 and url.startswith(base + "/d/") and url.endswith("/preview.png"), result)
+        got = call(base, "GET", url[len(base):], key=None)
+        check("preview link serves the image", got[0] == 200 and got[1][:4] == b"\x89PNG" and got[2]["Content-Type"] == "image/png")
+        big = io.BytesIO()
+        noise = exporter.Image.frombytes("RGB", (1024, 1024), __import__("os").urandom(1024 * 1024 * 3))
+        noise.save(big, "PNG")
+        check("test image is a big PNG", config.MAX_IMAGE_BYTES < len(big.getvalue()) <= config.MAX_PREVIEW_UPLOAD_BYTES + 3_000_000, len(big.getvalue()))
+        if len(big.getvalue()) <= config.MAX_PREVIEW_UPLOAD_BYTES:
+            result = preview(big.getvalue())
+            check("big preview is accepted and stored as JPEG", result[0] == 200 and asjson(result)["url"].endswith("/preview.jpg"), result[:2])
+        photo = io.BytesIO()
+        noise.save(photo, "JPEG", quality=90)
+        check("jpeg preview accepted", preview(photo.getvalue(), content_type="image/jpeg")[0] == 200)
+        before = list((pathlib.Path(tmp) / "out").iterdir())
+        now[0] += config.TTL_SECONDS + 1
+        check("cleanup finds stored previews", store.cleanup() >= len(before) and not list((pathlib.Path(tmp) / "out").iterdir()), len(before))
+        user_codes = [preview(raw(), client="limited-p")[0] for _ in range(config.PREVIEW_RATE_PER_CLIENT_PER_HOUR + 1)]
+        check("preview per-user rate limit", user_codes[:-1] == [200] * config.PREVIEW_RATE_PER_CLIENT_PER_HOUR and user_codes[-1] == 429, user_codes)
+        check("preview: other users unaffected", preview(raw(), client="other-p")[0] == 200)
     srv.shutdown()
     logged = log.getvalue()
     token = out["pdf_url"].split("/")[-2]
     check("logs hold no tokens, sessions, screenshots or text",
-          token not in logged and SESSION not in logged and "Şu başlığı" not in logged and "<token>" in logged, logged[:300])
+          token not in logged and "limited-p" not in logged and SESSION not in logged and "Şu başlığı" not in logged and "<token>" in logged, logged[:300])
 
 try:
     Service(LocalStorage(tempfile.mkdtemp(), 1), "")
@@ -326,79 +363,62 @@ with tempfile.TemporaryDirectory() as tmp:
     check("wsgi: upload works", wsgi_call("POST", "/api/upload", raw(), f"session={SESSION}&number=1")[0] == 200)
     check("wsgi: bad session", wsgi_call("POST", "/api/upload", raw(), "session=x&number=1")[0] == 400)
     check("wsgi: export works under /api", wsgi_call("POST", "/api/export", json.dumps(BODY).encode(), content_type="application/json")[0] == 200)
+    check("wsgi: preview needs the key", wsgi_call("POST", "/api/preview", raw(), key=None)[0] == 401)
+    check("wsgi: preview works", wsgi_call("POST", "/api/preview", raw(), "client_id=w")[0] == 200)
+    check("wsgi: preview oversize body", wsgi_call("POST", "/api/preview", b"x" * (config.MAX_PREVIEW_UPLOAD_BYTES + 1))[0] == 413)
     check("wsgi: export is POST only", wsgi_call("GET", "/api/export")[0] == 405)
     check("wsgi: cleanup refuses strangers", wsgi_call("GET", "/api/cleanup", key=None)[0] == 401)
     check("wsgi: cleanup accepts the cron secret", wsgi_call("GET", "/api/cleanup", key="cron-secret")[0] == 200)
     check("wsgi: oversize body", wsgi_call("POST", "/api/export", b"x" * (config.MAX_JSON_BYTES + 1))[0] == 413)
 
-# Eye.Art links redirect once to a file in its storage: that hop is followed, nothing else.
+# Previews are copied only from this service's own storage, never through a redirect.
 import email.message  # noqa: E402
 import urllib.error  # noqa: E402
 from unittest import mock  # noqa: E402
 
-GOOD = "https://qhdrjuecyxtdurchjxmq.supabase.co/storage/v1/object/public/generated-images/2026-12-15/a.png"
+for good in [BLOB_HOST + "/out/previews/p.png", "https://other-store.public.blob.vercel-storage.com/out/previews/p.jpg"]:
+    check(f"preview host: {good[:30]} allowed", exporter._preview_url_ok(good))
+for name, bad in [
+    ("eye.art", "https://eye.art/api/images/a"),
+    ("another host", "https://evil.example/out/previews/p.png"),
+    ("plain http", BLOB_HOST.replace("https", "http") + "/p.png"),
+    ("a login in the link", "https://user:pw@store.public.blob.vercel-storage.com/p.png"),
+    ("a port", "https://store.public.blob.vercel-storage.com:8443/p.png"),
+    ("a lookalike host", "https://store.public.blob.vercel-storage.com.evil.example/p.png"),
+    ("a bare suffix lookalike", "https://xpublic.blob.vercel-storage.com.example/p.png"),
+]:
+    check(f"preview host: {name} refused", not exporter._preview_url_ok(bad), bad)
+config.PUBLIC_BASE_URL = "http://127.0.0.1:8080"
+check("preview host: local PUBLIC_BASE_URL allowed", exporter._preview_url_ok("http://127.0.0.1:8080/d/tok/preview.png"))
+check("preview host: other local port refused", not exporter._preview_url_ok("http://127.0.0.1:9999/d/tok/preview.png"))
+config.PUBLIC_BASE_URL = ""
+check("preview host: nothing local without PUBLIC_BASE_URL", not exporter._preview_url_ok("http://127.0.0.1:8080/d/tok/preview.png"))
 
 
 def redirect_to(target, code=308):
     headers = email.message.Message()
     headers["Location"] = target
-    return urllib.error.HTTPError("https://eye.art/api/images/a", code, "Redirect", headers, None)
+    return urllib.error.HTTPError(BLOB_HOST + "/a", code, "Redirect", headers, None)
 
 
-def follow(target, code=308):
-    calls = []
-
-    def download(url):
-        calls.append(url)
-        if len(calls) == 1:
-            raise redirect_to(target, code)
-        return b"image-bytes"
-
-    with mock.patch.object(exporter, "_download", download):
-        try:
-            return exporter.fetch_preview("https://eye.art/api/images/a"), calls
-        except ValueError as exc:
-            return str(exc), calls
+def redirecting(url):
+    raise redirect_to("https://evil.example/x.png")
 
 
-data, calls = follow(GOOD)
-check("preview: one redirect to its storage is followed", data == b"image-bytes" and calls[1] == GOOD, (data, calls))
-for name, target in [
-    ("another host", "https://evil.example/storage/v1/object/public/a.png"),
-    ("plain http", GOOD.replace("https", "http")),
-    ("a private path in the storage host", "https://qhdrjuecyxtdurchjxmq.supabase.co/rest/v1/secrets"),
-    ("a port", GOOD.replace(".co/", ".co:8443/")),
-    ("a login in the link", GOOD.replace("https://", "https://user:pw@")),
-    ("a lookalike host", GOOD.replace("qhdrjuecyxtdurchjxmq.supabase.co", "qhdrjuecyxtdurchjxmq.supabase.co.evil.example")),
-]:
-    data, calls = follow(target)
-    check(f"preview: redirect to {name} is refused", "not allowed" in str(data) and len(calls) == 1, (data, calls))
+with mock.patch.object(exporter, "_download", redirecting):
+    redirected = exporter.parse_request({"action_list": "x", "previews": [{"url": PREVIEW_URL}]}, {})
+    check("preview: a redirect is not followed, stays a link with a warning",
+          exporter.load_previews(redirected) == {} and any("Preview 1 could not be copied" in w for w in redirected.warnings), redirected.warnings)
 
-calls = []
+with mock.patch.object(exporter, "_download", lambda url: b"image-bytes"):
+    check("preview: allowed link is downloaded", exporter.fetch_preview(PREVIEW_URL) == b"image-bytes")
 
-
-def chain(url):
-    calls.append(url)
-    raise redirect_to(GOOD)
-
-
-with mock.patch.object(exporter, "_download", chain):
-    try:
-        exporter.fetch_preview("https://eye.art/api/images/a")
-    except urllib.error.HTTPError:
-        pass
-check("preview: a second redirect is not followed", len(calls) == 2, calls)
-
-
-def not_found(url):
-    raise urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), None)
-
-
-with mock.patch.object(exporter, "_download", not_found):
-    try:
-        exporter.fetch_preview("https://eye.art/api/images/a")
-        check("preview: other errors still raise", False)
-    except urllib.error.HTTPError:
-        check("preview: other errors still raise", True)
+# ---- Blob: preview upload ----
+sdk2 = FakeSdk()
+blob2 = BlobStorage(ttl=100, sdk=sdk2, clock=lambda: sdk2.time + dt.timedelta(seconds=sdk2.count + 500))
+link = blob2.save_preview("image/png", b"png")
+check("blob: preview is a public https link under out/previews/",
+      link.startswith("https://") and ".public.blob.vercel-storage.com/out/previews/preview-" in link and exporter._preview_url_ok(link), link)
+check("blob: cleanup covers previews", blob2.cleanup() == 1 and not sdk2.blobs)
 
 print("\nAll export service checks passed.")

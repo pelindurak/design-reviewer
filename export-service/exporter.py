@@ -14,8 +14,6 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from urllib.parse import urljoin, urlsplit
-
 from PIL import Image, UnidentifiedImageError
 
 import config
@@ -100,6 +98,29 @@ def clean_upload(raw: bytes, mime_type: str, what: str) -> Picture:
     return _clean_image(raw, what)
 
 
+def clean_preview(raw: bytes, mime_type: str) -> tuple[Picture, str]:
+    """Check one generated preview: PNG, JPEG or WebP, really an image. Larger than a
+    screenshot may be; a result over the screenshot cap is re-encoded as JPEG to stay small.
+    Returns the picture and its MIME type."""
+    what = "The preview"
+    if mime_type not in ("image/png", "image/jpeg", "image/webp"):
+        raise RequestError(f"{what} has an unsupported type")
+    if not raw or len(raw) > config.MAX_PREVIEW_UPLOAD_BYTES:
+        raise RequestError(f"{what} must be under {config.MAX_PREVIEW_UPLOAD_BYTES} bytes", 413)
+    picture = _clean_image(raw, what)
+    if len(picture.data) > config.MAX_IMAGE_BYTES and picture.ext == "png":
+        try:
+            with Image.open(io.BytesIO(picture.data)) as img:
+                flat = Image.new("RGB", img.size, "white")
+                flat.paste(img.convert("RGBA"), mask=img.convert("RGBA").getchannel("A"))
+                out = io.BytesIO()
+                flat.save(out, "JPEG", quality=88, optimize=True)
+        except (OSError, ValueError):
+            raise RequestError(f"{what} is not a readable PNG, JPEG or WebP image") from None
+        picture = Picture(out.getvalue(), "jpg")
+    return picture, "image/png" if picture.ext == "png" else "image/jpeg"
+
+
 def parse_request(body, screenshots: dict[int, Picture]) -> Export:
     """Validate the request JSON. screenshots are the already-checked uploads, by number.
     Raises RequestError with a safe message."""
@@ -149,10 +170,17 @@ def parse_request(body, screenshots: dict[int, Picture]) -> Export:
 
 
 def _preview_url_ok(url: str) -> bool:
-    """Only https links to the configured preview hosts are ever fetched."""
+    """Only links to this service's own preview storage are ever fetched: https on a Vercel
+    Blob host, or (local runs) the PUBLIC_BASE_URL host. No login in the link."""
     try:
         parts = urllib.parse.urlsplit(url)
-        return parts.scheme == "https" and (parts.hostname or "").lower() in config.PREVIEW_HOSTS and not parts.username
+        host = (parts.hostname or "").lower()
+        if parts.username or parts.password or not host:
+            return False
+        if parts.scheme == "https" and parts.port is None and host.endswith(config.PREVIEW_HOST_SUFFIX):
+            return True
+        base = urllib.parse.urlsplit(config.PUBLIC_BASE_URL) if config.PUBLIC_BASE_URL else None
+        return bool(base and base.scheme == parts.scheme and base.netloc.lower() == parts.netloc.lower())
     except ValueError:
         return False
 
@@ -173,36 +201,10 @@ def _download(url: str) -> bytes:
     return data
 
 
-def _redirect_ok(url: str) -> bool:
-    """Where a preview link may lead: a public file in the preview storage, over https."""
-    try:
-        parts = urlsplit(url)
-        return (
-            parts.scheme == "https"
-            and (parts.hostname or "").lower() in config.PREVIEW_REDIRECT_HOSTS
-            and parts.port is None
-            and not parts.username
-            and parts.path.startswith(config.PREVIEW_REDIRECT_PATH)
-        )
-    except ValueError:
-        return False
-
-
 def fetch_preview(url: str) -> bytes:
-    """Download one preview image. Raises on any problem.
-
-    Eye.Art links redirect once to a file in its storage; that single hop is followed if
-    it stays on the allowed storage hosts (see config). Any other redirect is refused.
-    """
-    try:
-        return _download(url)
-    except urllib.error.HTTPError as error:
-        if error.code not in (301, 302, 303, 307, 308):
-            raise
-        target = urljoin(url, error.headers.get("Location", ""))
-        if not _redirect_ok(target):
-            raise ValueError("preview redirects somewhere that is not allowed") from error
-        return _download(target)
+    """Download one preview image from this service's own storage. Raises on any problem,
+    including a redirect."""
+    return _download(url)
 
 
 def load_previews(export: Export, fetch=fetch_preview) -> dict[int, Picture]:

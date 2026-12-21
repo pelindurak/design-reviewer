@@ -99,10 +99,9 @@ with mock.patch.object(protocols, "call_model", fake_model), \
     with mock.patch.object(protocols, "EXPORT_SERVICE_URL", ENV["EXPORT_SERVICE_URL"]), \
          mock.patch.object(protocols, "EXPORT_API_KEY", ENV["EXPORT_API_KEY"]):
 
-        # The prompts tell the model an export is not a preview, and the review mentions it.
+        # The prompts tell the model when to export.
         sent, prompt = say("hi")
-        check("model told an export is never a preview request",
-              "never a preview request" in prompt and "NOT a preview" in prompt, prompt[:100])
+        check("model told when to export", "Use export only when" in prompt, prompt[:100])
         sent, prompt = say("", "ACTION: none\nreview", shot())
         check("review prompt mentions the export", "ask me to export this chat" in prompt, prompt)
         store.clear()
@@ -111,10 +110,10 @@ with mock.patch.object(protocols, "call_model", fake_model), \
         sent, _ = say("export it", "ACTION: export | Landing\nOn it.")
         check("nothing to export: notice", sent == [protocols.EXPORT_NOTHING_REPLY], sent)
 
-        # A chat with two screenshots, one review, one preview, and a request in the chat.
+        # A chat with two screenshots, one review, an old saved preview, and a request in the chat.
         a, b = shot(), shot()
         say("make the headline shorter", "ACTION: none\n1. Shorten the headline", a, b)
-        store[f"previews:{SENDER}"] = {str(CHAT): [{"url": "https://eye.art/api/images/1", "screenshot": 2}]}
+        store[f"previews:{SENDER}"] = {str(CHAT): [{"url": "https://abc.public.blob.vercel-storage.com/out/previews/p-1.png", "screenshot": 2}]}
         say("also use teal for the button", "ACTION: none\nNoted: teal button.")
         sent, prompt = say("yes, export it", "ACTION: export | Landing page\nMaking your export now.")
         chat_prompt = prompts[-2][0]  # the last call wrote the list
@@ -130,15 +129,15 @@ with mock.patch.object(protocols, "call_model", fake_model), \
         check("export request carries the same session id", payload["session"] == uploads[0][2], payload)
         check("title passed on", payload["title"] == "Landing page", payload)
         check("reviews kept per screenshot", set(payload["reviews"]) == {"1", "2"}, payload["reviews"])
-        check("previews passed with their screenshot", payload["previews"] == [{"url": "https://eye.art/api/images/1", "screenshot": 2}], payload)
+        check("no previews are sent, even ones saved earlier", "previews" not in payload, payload)
         check("only real image placements stay in the list",
               "screenshot:1" in payload["action_list"] and "screenshot:9" not in payload["action_list"]
-              and "preview:1" in payload["action_list"] and "preview:4" not in payload["action_list"], payload["action_list"])
+              and "preview:1" not in payload["action_list"] and "preview:4" not in payload["action_list"], payload["action_list"])
         check("sender is hashed, never sent", payload["client_id"] != SENDER and SENDER not in json.dumps(payload), payload)
         list_prompt, kwargs = [p for p in prompts if p[1].get("max_tokens") == protocols.EXPORT_MAX_TOKENS][-1]
         check("the list is written from the chat and the reviews",
               "make the headline shorter" in list_prompt and "use teal for the button" in list_prompt
-              and "Shorten the headline" in list_prompt and "preview 1 (of screenshot 2)" in list_prompt, list_prompt)
+              and "Shorten the headline" in list_prompt and "preview 1" not in list_prompt, list_prompt)
         check("the list gets a longer timeout", kwargs.get("timeout") == protocols.EXPORT_MODEL_TIMEOUT_SECONDS, kwargs)
         check("sender is free for another export", SENDER not in protocols._exports_in_flight)
 
@@ -151,9 +150,9 @@ with mock.patch.object(protocols, "call_model", fake_model), \
         state.pop("fail_uploads")
 
         # Service warnings reach the user.
-        state["warnings"] = ["preview 1 stayed a link"]
+        state["warnings"] = ["a screenshot was resized"]
         sent, _ = say("export", "ACTION: export | Landing page\nMaking it.")
-        check("service warnings shown", "preview 1 stayed a link" in sent[1], sent)
+        check("service warnings shown", "a screenshot was resized" in sent[1], sent)
         state["warnings"] = []
 
         # The service failing: a notice, and the sender is free again.

@@ -183,7 +183,7 @@ def fetch_image_data_url(identity: Identity, item: ResourceContent) -> str:
             raise AttachmentError(f"{exc} ({describe_attachment(item)})") from exc
         if not link_allowed(url):
             return url
-        # An image on an allowed host is downloaded, so it can be kept for previews and
+        # An image on an allowed host is downloaded, so it can be kept for
         # exports. If that fails, or it's too big to keep, the model gets the link as before.
         try:
             data = download_link(url, MAX_LINK_BYTES)

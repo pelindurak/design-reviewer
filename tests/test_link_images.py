@@ -153,11 +153,13 @@ def say(*attachments):
 
 
 with mock.patch.object(protocols, "call_model", lambda ctx, messages, **kw: prompts.append(json.dumps(messages)) or "ACTION: none\nreview"), \
+     mock.patch.object(protocols, "EXPORT_SERVICE_URL", "https://export.example"), \
+     mock.patch.object(protocols, "EXPORT_API_KEY", "k"), \
      mock.patch.object(http_client, "fetch_stored_image", side_effect=http_client._DownloadError("404")), \
      mock.patch.object(http_client, "download_link", lambda url, limit: PNG):
     ctx, prompt = say(attachment(OK))
     check("a linked screenshot is numbered and kept", store[f"screenshots:{SENDER}"][str(CHAT)] == ["link:" + OK], store)
-    check("a linked screenshot can be previewed", "Screenshot available for a preview: yes" in prompt and "image 1 is screenshot 1" in prompt, prompt)
+    check("the model is told its number", "image 1 is screenshot 1" in prompt, prompt)
     check("nothing to note when it was kept", ctx.sent[0] == "review", ctx.sent)
     check("the log shows how it arrived, without the link",
           any("web link, downloaded" in str(c) and "cloudinary.com" in str(c) and "shot.png" not in str(c)
@@ -169,7 +171,7 @@ with mock.patch.object(protocols, "call_model", lambda ctx, messages, **kw: prom
     ctx, prompt = say(attachment(OK + "2"))
     check("too big to keep: reviewed from the link, not kept",
           len(store[f"screenshots:{SENDER}"][str(CHAT)]) == 1 and OK + "2" in prompt, prompt[:200])
-    check("the user is told it can't be previewed or exported",
+    check("the user is told it can't be exported",
           ctx.sent[0].startswith("review") and "couldn't keep this screenshot" in ctx.sent[0], ctx.sent)
     check("the note isn't saved as part of the review", store[f"last_review:{SENDER}"][str(CHAT)] == "review")
 
